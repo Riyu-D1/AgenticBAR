@@ -22,12 +22,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         print("AgenticBAR started")
-        print("System-modal Touch Bar API: \(SystemModalTouchBar.isSupported ? "supported" : "unsupported")")
+        print("System-tray Touch Bar API: \(SystemModalTouchBar.isSupported ? "supported" : "unsupported")")
         fflush(stdout)
 
         config = configStore.load()
         setUpTouchBarCallbacks()
         setUpMenuBarItem()
+        _ = touchBarController.setEnabled(true)
         accessibilityTrusted = KeySender.ensureTrusted()
 
         let monitor = SessionMonitor(
@@ -43,25 +44,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationWillTerminate(_ notification: Notification) {
         monitor?.stop()
-        touchBarController.dismiss()
+        touchBarController.shutdown()
         print("AgenticBAR stopped")
         fflush(stdout)
     }
 
     private func setUpTouchBarCallbacks() {
-        touchBarController.onEscape = {
-            KeySender.tap(KeySender.escape)
-        }
-        touchBarController.onSystemControl = { control in
-            MediaKeySender.send(control)
-        }
-        touchBarController.onSessionTap = { [weak self] sessionID in
-            guard let self else { return }
-            self.tracker.tap(sessionID: sessionID)
-            self.refreshTouchBar()
-        }
-        touchBarController.onSessionLongPress = { [weak self] sessionID in
+        touchBarController.onSessionActivate = { [weak self] sessionID in
             guard let self, let session = self.tracker.session(id: sessionID) else { return }
+            if self.tracker.focusedSessionID != sessionID {
+                self.tracker.tap(sessionID: sessionID)
+            }
+            self.refreshTouchBar()
             self.performOnSource(for: session) { source in
                 try source.activate(session: session)
             }
@@ -95,22 +89,30 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refreshTouchBar() {
-        guard !isPaused, !tracker.sessions.isEmpty else {
-            touchBarController.dismiss()
+        guard !isPaused else {
+            _ = touchBarController.setEnabled(false)
             return
         }
+        _ = touchBarController.setEnabled(true)
+
+        let selectedSession = tracker.focusedSession
+        let selectedApproval = selectedSession?.state == .waitingApproval ? selectedSession : nil
         touchBarController.show(TouchBarController.Input(
             sessions: tracker.sessions,
-            focusedSessionID: tracker.focusedSessionID,
-            approvalSession: tracker.approvalSession,
-            pinnedControls: config.rightSideControls,
+            selectedSessionID: tracker.focusedSessionID,
+            approvalSession: selectedApproval,
             reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         ))
     }
 
     private func setUpMenuBarItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.title = "A"
+        if let image = NSImage(systemSymbolName: "circle.hexagongrid", accessibilityDescription: "AgenticBAR") {
+            image.isTemplate = true
+            item.button?.image = image
+        } else {
+            item.button?.title = "D"
+        }
 
         let menu = NSMenu()
         let status = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")

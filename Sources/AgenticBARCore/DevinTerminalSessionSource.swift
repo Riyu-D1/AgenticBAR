@@ -45,13 +45,16 @@ public final class DevinTerminalSessionSource: SessionSource {
                   let taskName = DevinWindowTitleParser.taskName(fromWindowTitle: window.title) else {
                 return nil
             }
+            let metadata = window.tty.flatMap { processScan.metadataByTTY[$0] }
             return AgentSession(
                 id: "\(sourceName)-window-\(window.id)",
                 sourceName: sourceName,
                 taskName: taskName,
                 state: DevinStateParser.parse(visibleBuffer: window.contents),
                 windowID: window.id,
-                tty: window.tty
+                tty: window.tty,
+                elapsedSeconds: metadata?.elapsedSeconds,
+                modelName: metadata?.modelName
             )
         }
     }

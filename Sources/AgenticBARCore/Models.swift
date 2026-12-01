@@ -13,12 +13,11 @@ public enum ApprovalAction: Equatable {
     case reject
 }
 
-public enum SystemControl: String, Codable, CaseIterable, Equatable {
-    case brightnessDown
-    case brightnessUp
-    case volumeDown
-    case volumeUp
-    case mute
+public enum SessionTiming {
+    /// How long a working-to-idle transition is surfaced as a transient done state.
+    public static let doneStateDuration: TimeInterval = 2.0
+    /// How long the expanded system-modal bar remains open without user interaction.
+    public static let expandedAutoCloseDelay: TimeInterval = 8.0
 }
 
 public struct AgentSession: Equatable {
@@ -28,18 +27,24 @@ public struct AgentSession: Equatable {
     public let state: SessionState
     public let windowID: Int
     public let tty: String?
+    public let elapsedSeconds: TimeInterval?
+    public let modelName: String?
 
     public init(id: String,
                 sourceName: String,
                 taskName: String,
                 state: SessionState,
                 windowID: Int,
-                tty: String?) {
+                tty: String?,
+                elapsedSeconds: TimeInterval? = nil,
+                modelName: String? = nil) {
         self.id = id
         self.sourceName = sourceName
         self.taskName = taskName
         self.state = state
         self.windowID = windowID
         self.tty = tty
+        self.elapsedSeconds = elapsedSeconds
+        self.modelName = modelName
     }
 }

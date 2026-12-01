@@ -14,25 +14,23 @@ struct ConfigTests {
         #expect(FileManager.default.fileExists(atPath: fileURL.path))
     }
 
-    @Test func normalizesControlOrderDuplicatesAndPollInterval() throws {
+    @Test func normalizesPollInterval() throws {
+        let json = #"{"pollIntervalSeconds":0.2}"#
+        let config = try JSONDecoder().decode(AgenticBarConfig.self, from: Data(json.utf8)).normalized()
+
+        #expect(config.pollIntervalSeconds == 1.0)
+    }
+
+    @Test func v1ControlStripSettingsAreIgnored() throws {
         let json = """
         {
-          "rightSideControls": ["mute", "volumeUp", "mute", "unknown"],
-          "pollIntervalSeconds": 0.2
+          "rightSideControls": ["mute", "volumeUp"],
+          "pollIntervalSeconds": 2
         }
         """
         let config = try JSONDecoder().decode(AgenticBarConfig.self, from: Data(json.utf8)).normalized()
 
-        #expect(config.rightSideControls == [.volumeUp, .mute])
-        #expect(config.pollIntervalSeconds == 1.0)
-    }
-
-    @Test func emptyControlListMeansNoPinnedControls() throws {
-        let json = #"{"rightSideControls":[],"pollIntervalSeconds":2}"#
-        let config = try JSONDecoder().decode(AgenticBarConfig.self, from: Data(json.utf8)).normalized()
-
-        #expect(config.rightSideControls == [])
-        #expect(config.pollIntervalSeconds == 2)
+        #expect(config == AgenticBarConfig(pollIntervalSeconds: 2))
     }
 
     @Test func invalidConfigFallsBackToDefault() throws {

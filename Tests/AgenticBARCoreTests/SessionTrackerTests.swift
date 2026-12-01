@@ -77,13 +77,17 @@ struct SessionTrackerTests {
         var tracker = SessionTracker()
         let start = Date(timeIntervalSince1970: 100)
         tracker.update([session(id: "one", windowID: 1, state: .working)], now: start)
-        tracker.update([session(id: "one", windowID: 1, state: .idle)], now: start.addingTimeInterval(1))
+        tracker.update([
+            session(id: "one", windowID: 1, state: .idle, elapsedSeconds: 754, modelName: "swe-2.1-max")
+        ], now: start.addingTimeInterval(1))
 
         #expect(tracker.sessions.first?.state == .done)
+        #expect(tracker.sessions.first?.elapsedSeconds == 754)
+        #expect(tracker.sessions.first?.modelName == "swe-2.1-max")
 
         tracker.update(
             [session(id: "one", windowID: 1, state: .idle)],
-            now: start.addingTimeInterval(1 + TouchBarMotionTiming.doneCycle + 0.1)
+            now: start.addingTimeInterval(1 + SessionTiming.doneStateDuration + 0.1)
         )
         #expect(tracker.sessions.first?.state == .idle)
     }
@@ -97,14 +101,20 @@ struct SessionTrackerTests {
         #expect(tracker.sessions.first?.state == .idle)
     }
 
-    private func session(id: String, windowID: Int, state: SessionState) -> AgentSession {
+    private func session(id: String,
+                         windowID: Int,
+                         state: SessionState,
+                         elapsedSeconds: TimeInterval? = nil,
+                         modelName: String? = nil) -> AgentSession {
         AgentSession(
             id: id,
             sourceName: "test",
             taskName: "Task \(id)",
             state: state,
             windowID: windowID,
-            tty: nil
+            tty: nil,
+            elapsedSeconds: elapsedSeconds,
+            modelName: modelName
         )
     }
 }

@@ -1,142 +1,24 @@
 import AppKit
-import ImageIO
-import QuartzCore
-import UniformTypeIdentifiers
-
-/// A wide offscreen composition of the same controls used in the Touch Bar.
-/// It is not a mockup: every control is created by TouchBarViewFactory, the
-/// same factory used by TouchBarController.
-public final class TouchBarSceneView: NSView {
-    private let markView: AgentMarkView
-    private var pillButtons: [SessionPillButton] = []
-    private var approvalButtons: [NSButton] = []
-    private var strippedAnimations = false
-
-    public init(input: TouchBarController.Input, frame frameRect: NSRect) {
-        let visualState = TouchBarAnimationPlanner.aggregateState(
-            sessions: input.sessions,
-            approvalSession: input.approvalSession
-        )
-        let plan = TouchBarAnimationPlanner.plan(for: visualState, reduceMotion: input.reduceMotion)
-
-        markView = TouchBarViewFactory.makeMarkView(animation: plan.mark)
-        var pills: [SessionPillButton] = []
-        var approvals: [NSButton] = []
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.backgroundColor = NSColor.black.cgColor
-
-        var x: CGFloat = 10
-        let controlY: CGFloat = 4
-        let controlHeight: CGFloat = 22
-
-        let escape = TouchBarViewFactory.makeEscapeButton()
-        escape.frame = NSRect(x: x, y: controlY, width: 52, height: controlHeight)
-        addSubview(escape)
-        x += 58
-
-        markView.frame = NSRect(x: x, y: 0, width: 34, height: 30)
-        addSubview(markView)
-        x += 42
-
-        for session in input.sessions {
-            let pill = TouchBarViewFactory.makePill(
-                session: session,
-                focused: session.id == input.focusedSessionID,
-                plan: plan
-            )
-            let width = min(max(CGFloat(session.taskName.count) * 7.2 + 42, 112), 170)
-            pill.frame = NSRect(x: x, y: controlY, width: width, height: controlHeight)
-            addSubview(pill)
-            pills.append(pill)
-            x += width + 7
-        }
-        pillButtons = pills
-
-        if input.approvalSession != nil {
-            x += 8
-            for action in [ApprovalAction.allowOnce, .alwaysAllow, .reject] {
-                let button = TouchBarViewFactory.makeApprovalButton(action: action, plan: plan)
-                let width: CGFloat = action == .alwaysAllow ? 78 : 74
-                button.frame = NSRect(x: x, y: controlY, width: width, height: controlHeight)
-                addSubview(button)
-                approvals.append(button)
-                x += width + 7
-            }
-        }
-        approvalButtons = approvals
-
-        let controlWidth: CGFloat = 34
-        let controlSpacing: CGFloat = 5
-        let totalControlWidth = CGFloat(input.pinnedControls.count) * controlWidth
-            + CGFloat(max(input.pinnedControls.count - 1, 0)) * controlSpacing
-        var controlX = frame.width - 10 - totalControlWidth
-        for control in input.pinnedControls {
-            let button = TouchBarViewFactory.makeSystemControlButton(control: control)
-            button.frame = NSRect(x: controlX, y: controlY, width: controlWidth, height: controlHeight)
-            addSubview(button)
-            controlX += controlWidth + controlSpacing
-        }
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    public override func draw(_ dirtyRect: NSRect) {
-        NSColor.black.setFill()
-        dirtyRect.fill()
-        NSColor(white: 0.12, alpha: 1).setFill()
-        NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
-    }
-
-    public func applyPreviewTime(_ time: TimeInterval) {
-        if !strippedAnimations {
-            stripAnimations(in: self)
-            strippedAnimations = true
-        }
-        markView.applyPreviewTime(time)
-        for pill in pillButtons {
-            pill.applyShimmerPreviewTime(time)
-        }
-        for (index, button) in approvalButtons.enumerated() {
-            let delay = CGFloat(index) * 0.05
-            let localTime = time - TimeInterval(delay)
-            if localTime < TouchBarMotionTiming.entranceDuration {
-                TouchBarViewEffects.applyEntrancePreview(button, time: max(localTime, 0), distance: 22)
-            } else if let layer = button.layer {
-                layer.opacity = 1
-                layer.transform = CATransform3DIdentity
-            }
-        }
-    }
-
-    private func stripAnimations(in view: NSView) {
-        view.layer?.removeAllAnimations()
-        view.layer?.sublayers?.forEach { $0.removeAllAnimations() }
-        view.subviews.forEach(stripAnimations(in:))
-    }
-}
 
 public enum PreviewRenderError: Error, CustomStringConvertible {
     case bitmapUnavailable
     case pngEncodingFailed
-    case gifDestinationFailed
-    case gifFinalizationFailed
 
     public var description: String {
         switch self {
         case .bitmapUnavailable: return "could not create bitmap"
         case .pngEncodingFailed: return "could not encode PNG"
-        case .gifDestinationFailed: return "could not create GIF destination"
-        case .gifFinalizationFailed: return "could not finalize GIF"
         }
     }
 }
 
+/// Offscreen renders of the same control factories used by the live Touch
+/// Bar. The system-owned close button is represented with a native xmark
+/// button for layout only; AgenticBAR does not install that button itself.
 public struct PreviewRenderer {
-    public static let pointSize = NSSize(width: 1085, height: 30)
-    public static let pixelSize = NSSize(width: 2170, height: 60)
+    public static let touchBarPointSize = NSSize(width: 1085, height: 30)
+    public static let touchBarPixelSize = NSSize(width: 2170, height: 60)
+    public static let trayPixelSize = NSSize(width: 128, height: 60)
 
     public init() {}
 
@@ -145,89 +27,105 @@ public struct PreviewRenderer {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var written: [URL] = []
 
-        for (name, input) in [
-            ("idle", PreviewFixtures.idle),
-            ("working", PreviewFixtures.working),
-            ("multi-session", PreviewFixtures.multiSession),
-            ("approval", PreviewFixtures.approval)
+        for (name, appearance) in [
+            ("tray-idle", TouchBarAppearancePlanner.trayAppearance(sessions: [], reduceMotion: false)),
+            ("tray-working", TouchBarAppearancePlanner.trayAppearance(sessions: [PreviewFixtures.workingSession], reduceMotion: true)),
+            ("tray-approval", TouchBarAppearancePlanner.trayAppearance(sessions: [PreviewFixtures.approvalSession], reduceMotion: false)),
+            ("tray-multi", TouchBarAppearancePlanner.trayAppearance(sessions: PreviewFixtures.threeSessions, reduceMotion: true))
         ] {
             let url = directory.appendingPathComponent("\(name).png")
-            try renderPNG(input: input, time: 0.65, to: url)
+            try renderTrayButton(appearance: appearance, to: url)
             written.append(url)
         }
 
-        for (name, input, duration, frames) in [
-            ("working", PreviewFixtures.working, TouchBarMotionTiming.workingCycle, 24),
-            ("approval", PreviewFixtures.approval, TouchBarMotionTiming.approvalCycle, 18),
-            ("done", PreviewFixtures.done, TouchBarMotionTiming.doneCycle, 24)
+        for (name, sessions, approval) in [
+            ("expanded-one-session", [PreviewFixtures.approvalSession], PreviewFixtures.approvalSession),
+            ("expanded-three-sessions", PreviewFixtures.threeSessions, nil)
         ] {
-            let url = directory.appendingPathComponent("\(name).gif")
-            try renderGIF(input: input, duration: duration, frameCount: frames, to: url)
+            let url = directory.appendingPathComponent("\(name).png")
+            try renderExpanded(sessions: sessions, approvalSession: approval, to: url)
             written.append(url)
         }
         return written
     }
 
-    public func renderPNG(input: TouchBarController.Input, time: TimeInterval, to url: URL) throws {
-        let scene = makeScene(input: input, time: time)
-        let bitmap = try renderBitmap(scene: scene)
+    public func renderTrayButton(appearance: TrayButtonAppearance, to url: URL) throws {
+        let scene = PreviewScene(frame: NSRect(origin: .zero, size: TrayButtonFactory.buttonSize))
+        let button = TrayButtonFactory.makeButton(target: nil, action: nil)
+        TrayButtonFactory.apply(appearance, to: button)
+        button.frame = NSRect(origin: .zero, size: TrayButtonFactory.buttonSize)
+        button.alphaValue = CGFloat(appearance.opacity)
+        scene.addSubview(button)
+        let bitmap = try renderBitmap(scene: scene, pixelSize: Self.trayPixelSize)
+        try writePNG(bitmap: bitmap, to: url)
+    }
+
+    public func renderExpanded(sessions: [AgentSession],
+                               approvalSession: AgentSession?,
+                               to url: URL) throws {
+        let scene = PreviewScene(frame: NSRect(origin: .zero, size: Self.touchBarPointSize))
+        let selectedID = approvalSession?.id ?? sessions.first?.id
+
+        let close = ExpandedControlFactory.makePreviewCloseButton(target: nil, action: nil)
+        close.frame = NSRect(x: 8, y: 3, width: 48, height: 24)
+        scene.addSubview(close)
+
+        var x: CGFloat = 66
+        let sessionControl = ExpandedControlFactory.makeSessionControl(
+            sessions: sessions,
+            selectedSessionID: selectedID,
+            target: nil,
+            action: nil
+        )
+        let fittingWidth = sessionControl.fittingSize.width
+        let fallbackWidth: CGFloat = sessions.count > 1 ? 620 : 360
+        let maximumWidth: CGFloat = sessions.count > 1 ? 720 : 430
+        let sessionWidth = min(max(fittingWidth, 120, fallbackWidth), maximumWidth)
+        sessionControl.frame = NSRect(x: x, y: 3, width: sessionWidth, height: 24)
+        scene.addSubview(sessionControl)
+        x += sessionWidth + 10
+
+        let buttonHeight: CGFloat = 24
+        let approvalWidths: [ApprovalAction: CGFloat] = [.allowOnce: 78, .alwaysAllow: 86, .reject: 78]
+        let approvalSpacing: CGFloat = 8
+        let approvalTotal = approvalSession == nil ? 0 : approvalWidths.values.reduce(0, +) + approvalSpacing * 2
+        let rightEdge = Self.touchBarPointSize.width - 10 - approvalTotal - (approvalSession == nil ? 0 : 10)
+
+        let selected = sessions.first { $0.id == selectedID } ?? sessions.first
+        let stats = ExpandedControlFactory.makeStatsLabel(
+            text: TouchBarAppearancePlanner.statsText(sessions: sessions, selectedSession: selected)
+        )
+        let statsWidth = min(stats.fittingSize.width, max(160, rightEdge - x - 8))
+        stats.frame = NSRect(x: x, y: 6, width: statsWidth, height: 18)
+        scene.addSubview(stats)
+
+        if approvalSession != nil {
+            var approvalX = Self.touchBarPointSize.width - 10 - approvalTotal
+            for action in [ApprovalAction.allowOnce, .alwaysAllow, .reject] {
+                let button = ExpandedControlFactory.makeApprovalButton(action: action, target: nil, action: nil)
+                button.frame = NSRect(x: approvalX, y: 3, width: approvalWidths[action] ?? 80, height: buttonHeight)
+                scene.addSubview(button)
+                approvalX += (approvalWidths[action] ?? 80) + approvalSpacing
+            }
+        }
+
+        let bitmap = try renderBitmap(scene: scene, pixelSize: Self.touchBarPixelSize)
+        try writePNG(bitmap: bitmap, to: url)
+    }
+
+    private func writePNG(bitmap: NSBitmapImageRep, to url: URL) throws {
         guard let data = bitmap.representation(using: .png, properties: [:]) else {
             throw PreviewRenderError.pngEncodingFailed
         }
         try data.write(to: url, options: .atomic)
     }
 
-    public func renderGIF(input: TouchBarController.Input,
-                          duration: TimeInterval,
-                          frameCount: Int,
-                          to url: URL) throws {
-        guard let destination = CGImageDestinationCreateWithURL(
-            url as CFURL,
-            UTType.gif.identifier as CFString,
-            frameCount,
-            nil
-        ) else {
-            throw PreviewRenderError.gifDestinationFailed
-        }
-
-        let fileProperties: [CFString: Any] = [
-            kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]
-        ]
-        CGImageDestinationSetProperties(destination, fileProperties as CFDictionary)
-
-        let scene = makeScene(input: input, time: 0)
-        let frameDelay = duration / Double(frameCount)
-        for frame in 0..<frameCount {
-            let time = Double(frame) * frameDelay
-            scene.applyPreviewTime(time)
-            let bitmap = try renderBitmap(scene: scene)
-            guard let image = bitmap.cgImage else { throw PreviewRenderError.bitmapUnavailable }
-            let frameProperties: [CFString: Any] = [
-                kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: frameDelay]
-            ]
-            CGImageDestinationAddImage(destination, image, frameProperties as CFDictionary)
-        }
-
-        guard CGImageDestinationFinalize(destination) else {
-            throw PreviewRenderError.gifFinalizationFailed
-        }
-    }
-
-    private func makeScene(input: TouchBarController.Input, time: TimeInterval) -> TouchBarSceneView {
-        let scene = TouchBarSceneView(
-            input: input,
-            frame: NSRect(origin: .zero, size: Self.pointSize)
-        )
-        scene.applyPreviewTime(time)
+    private func renderBitmap(scene: NSView, pixelSize: NSSize) throws -> NSBitmapImageRep {
         scene.layoutSubtreeIfNeeded()
-        return scene
-    }
-
-    private func renderBitmap(scene: TouchBarSceneView) throws -> NSBitmapImageRep {
         guard let bitmap = NSBitmapImageRep(
             bitmapDataPlanes: nil,
-            pixelsWide: Int(Self.pixelSize.width),
-            pixelsHigh: Int(Self.pixelSize.height),
+            pixelsWide: Int(pixelSize.width),
+            pixelsHigh: Int(pixelSize.height),
             bitsPerSample: 8,
             samplesPerPixel: 4,
             hasAlpha: true,
@@ -241,10 +139,11 @@ public struct PreviewRenderer {
         guard let context = NSGraphicsContext(bitmapImageRep: bitmap) else {
             throw PreviewRenderError.bitmapUnavailable
         }
+
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = context
         context.saveGraphicsState()
-        let scale = Self.pixelSize.width / Self.pointSize.width
+        let scale = pixelSize.width / scene.bounds.width
         let transform = NSAffineTransform()
         transform.scale(by: scale)
         transform.concat()
@@ -256,52 +155,69 @@ public struct PreviewRenderer {
     }
 }
 
-public enum PreviewFixtures {
-    private static let controls = SystemControl.allCases
-
-    public static let idle = input([
-        session(id: "fixture-idle", task: "Review API patch", state: .idle, window: 11)
-    ], focused: "fixture-idle")
-
-    public static let working = input([
-        session(id: "fixture-working", task: "Migration tests", state: .working, window: 12)
-    ], focused: "fixture-working")
-
-    public static let multiSession = input([
-        session(id: "fixture-build", task: "Build release", state: .working, window: 10),
-        session(id: "fixture-review", task: "Review API patch", state: .idle, window: 20),
-        session(id: "fixture-docs", task: "Refresh user guide", state: .done, window: 30)
-    ], focused: "fixture-review")
-
-    public static let approval: TouchBarController.Input = {
-        let waiting = session(id: "fixture-approval", task: "Run migration", state: .waitingApproval, window: 13)
-        return input([waiting], focused: waiting.id, approval: waiting)
-    }()
-
-    public static let done = input([
-        session(id: "fixture-done", task: "Release notes", state: .done, window: 14)
-    ], focused: "fixture-done")
-
-    private static func input(_ sessions: [AgentSession],
-                              focused: String?,
-                              approval: AgentSession? = nil) -> TouchBarController.Input {
-        TouchBarController.Input(
-            sessions: sessions,
-            focusedSessionID: focused,
-            approvalSession: approval,
-            pinnedControls: controls,
-            reduceMotion: false
-        )
+private final class PreviewScene: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.black.setFill()
+        dirtyRect.fill()
+        NSColor(white: 0.11, alpha: 1).setFill()
+        NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
     }
+}
 
-    private static func session(id: String, task: String, state: SessionState, window: Int) -> AgentSession {
+public enum PreviewFixtures {
+    public static let approvalSession = session(
+        id: "fixture-approval",
+        task: "Migration tests",
+        state: .waitingApproval,
+        window: 12,
+        elapsedSeconds: 754,
+        modelName: "swe-2.1-max"
+    )
+
+    public static let workingSession = session(
+        id: "fixture-working",
+        task: "Build release",
+        state: .working,
+        window: 10,
+        elapsedSeconds: 1_830,
+        modelName: "swe-2.1-max"
+    )
+
+    public static let threeSessions = [
+        workingSession,
+        session(
+            id: "fixture-review",
+            task: "Review API patch",
+            state: .idle,
+            window: 20,
+            elapsedSeconds: 514,
+            modelName: "sonnet"
+        ),
+        session(
+            id: "fixture-docs",
+            task: "Refresh user guide",
+            state: .done,
+            window: 30,
+            elapsedSeconds: 2_760,
+            modelName: "swe-2.1-max"
+        )
+    ]
+
+    private static func session(id: String,
+                                task: String,
+                                state: SessionState,
+                                window: Int,
+                                elapsedSeconds: TimeInterval,
+                                modelName: String?) -> AgentSession {
         AgentSession(
             id: id,
             sourceName: "preview-fixture",
             taskName: task,
             state: state,
             windowID: window,
-            tty: nil
+            tty: nil,
+            elapsedSeconds: elapsedSeconds,
+            modelName: modelName
         )
     }
 }

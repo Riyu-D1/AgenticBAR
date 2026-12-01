@@ -1,90 +1,109 @@
 # AgenticBAR
 
-![AgenticBAR working animation](docs/images/working.gif)
+**Devin CLI sessions, native to the MacBook Touch Bar.**
 
-**Devin CLI sessions on your MacBook's Touch Bar.**
+![Expanded Devin session bar](docs/images/expanded-one-session.png)
 
-When a Devin session is running in Terminal, the Touch Bar becomes a small
-mission-control strip:
-
-```
-┌─────┬────┬─────────────────────┬────────────────────────────────────────┐
-│ esc │ ⬡  │ ● Migration tests   │              brightness · volume · mute │
-└─────┴────┴─────────────────────┴────────────────────────────────────────┘
-```
-
-And when Devin asks for permission, the answers move onto the bar:
+AgenticBAR leaves the real macOS Control Strip alone. It adds exactly one
+small Devin tray button beside the system items. Tap that button and a native
+system-modal bar expands across the Touch Bar; act on a session or let it time
+out, and the normal strip comes back.
 
 ```
-┌─────┬────┬───────────────────┬─────────┬─────────┬────────┐
-│ esc │ ⬡  │ ● Run migration   │  Allow  │ Always  │ Reject │
-└─────┴────┴───────────────────┴─────────┴─────────┴────────┘
+Control Strip, collapsed (only the last item is AgenticBAR)
+… brightness · volume · mute · Siri · ⬡
+
+Expanded while Devin is working
+[x] [Build release · working · 30m]   1 running · swe-2.1-max
 ```
 
-When the session ends, or AgenticBAR is paused or quits, the normal Control
-Strip comes back unchanged.
+AgenticBAR never redraws brightness, volume, mute, Siri, or any other system
+control. Those controls belong to macOS and remain exactly where macOS put
+them.
 
 ## What it looks like
 
-### Idle
+### The tray button
 
-![Idle Touch Bar render](docs/images/idle.png)
+| Idle | Working | Approval |
+|---|---|---|
+| ![Idle tray button](docs/images/tray-idle.png) | ![Working tray button](docs/images/tray-working.png) | ![Approval tray button](docs/images/tray-approval.png) |
 
-A quiet green pill means Devin is sitting at its prompt.
+The button is a standard `NSButton` in the system tray. It is dim while quiet,
+pulses gently while Devin works, turns amber when approval is needed, and uses
+a small count badge when several sessions are running. macOS Reduce Motion
+turns the pulse off.
 
-### Working
+![Tray button with several sessions](docs/images/tray-multi.png)
 
-![Working Touch Bar render](docs/images/working.png)
+### Expanded: one session waiting for approval
 
-The orange pill shimmers gently while the agent mark breathes.
+![One-session expanded Touch Bar](docs/images/expanded-one-session.png)
 
-![Working Touch Bar animation](docs/images/working.gif)
+The session segmented control shows the task, state, and elapsed time. Live
+stats include the session counts and the model when the session process reports
+one. Allow, Always, and Reject are standard Touch Bar `NSButton` controls.
 
-Working animation: a slow breathing mark and a subtle pill shimmer.
+### Expanded: three sessions
 
-### Several sessions
+![Three-session expanded Touch Bar](docs/images/expanded-three-sessions.png)
 
-![Multi-session Touch Bar render](docs/images/multi-session.png)
+Each session gets a native segment. Tapping a segment raises that session's
+Terminal window, then the bar closes. Approval controls appear only when the
+selected session is waiting.
 
-Each Terminal session gets its own pill; tap to cycle focus and long-press to raise its window.
+The `x` at the left of the expanded bar is the native system-modal close
+control in the real app. The preview represents that system affordance with a
+standard `xmark` button because the actual close control is drawn by macOS,
+not by AgenticBAR.
 
-### Approval
+All renders use fixture task names and are drawn from the same control
+factories used by the app. They contain no usernames, paths, window titles, or
+real session content.
 
-![Approval Touch Bar render](docs/images/approval.png)
+## How it works
 
-The mark turns amber and the approval actions take over the center of the bar.
+1. A single tray item is registered with `NSTouchBarItem.addSystemTrayItem`.
+2. Its visibility in the Control Strip is requested with
+   `DFRElementSetControlStripPresenceForIdentifier`, the same private mechanism
+   used by MTMR and Pock.
+3. Tapping the item calls `presentSystemModalTouchBar` with the tray item's
+   identifier. macOS supplies the modal close button.
+4. The expanded bar closes immediately after a session or approval action, or
+   automatically after eight seconds.
+5. On pause or quit, AgenticBAR dismisses the modal bar and removes its tray
+   item. It never writes Touch Bar preferences or customization settings.
 
-![Approval Touch Bar animation](docs/images/approval.gif)
+The private API access is isolated in `Sources/AgenticBARCore/SystemModalTouchBar.swift` and is looked up at runtime. If a future macOS version removes it, AgenticBAR degrades to no Touch Bar UI rather than changing Control Strip settings.
 
-Approval animation: the amber pulse starts as Allow, Always, and Reject slide in.
+## Native appearance
 
-### Done
+The Touch Bar HIG treats the Touch Bar as an input surface, so v2 avoids a
+custom drawn strip. The expanded UI uses only:
 
-![Done Touch Bar animation](docs/images/done.gif)
+- `NSSegmentedControl` for session pills
+- `NSButton` for actions
+- `NSTextField` for compact live stats
+- SF Symbols, system fonts, system colors, and system tap feedback
 
-Done animation: a one-shot check flourish, then everything settles.
-
-All images are rendered at the Touch Bar's 2170×60 pixel size from the same
-AppKit views the app puts on the bar. Fixture task names are deliberately
-generic and do not come from a real machine.
+The tray mark is the native SF Symbol `circle.hexagongrid` (with SF Symbol
+fallbacks on older systems). Cognition publishes Devin brand assets at
+[devin.ai/brand](https://devin.ai/brand), but AgenticBAR does not copy the
+official Devin logo or imply affiliation; the SF Symbol keeps the control
+native and unambiguous. AgenticBAR is not affiliated with, certified by, or
+endorsed by Cognition.
 
 ## Features
 
-- **Persistent esc** — always the leftmost control, because this keyboard has no physical Esc key.
-- **Session pills** — orange while working, red while waiting for approval, teal briefly when done, and green when idle.
-- **Approval controls** — Allow sends `1`, Always sends `4`, and Reject sends Escape, matching Devin CLI's keyboard prompt. AgenticBAR never auto-approves anything.
-- **Correct-window targeting** — AgenticBAR raises the matching Terminal window and selects the session's tab before sending a key.
-- **System controls stay pinned** — brightness down/up, volume down/up, and mute remain at the right edge.
-- **Gentle motion** — Core Animation only, capped below 30 fps. macOS Reduce Motion produces static states.
-- **Multiple sessions** — tap a pill to cycle focus; long-press a pill to bring that Terminal window forward.
-- **Your Control Strip is untouched** — no Touch Bar defaults or settings are written.
-
-## The agent mark
-
-The small hexagonal mark is original artwork drawn in code for AgenticBAR.
-Cognition publishes official Devin brand assets at [devin.ai/brand](https://devin.ai/brand), but Cognition's trademark terms are narrow and do not allow implied endorsement. Because AgenticBAR is an independent public project, this repository does **not** copy the official Devin logo or logo files.
-
-The mark's three open, linked hexagons are merely inspired by the geometric visual language of coding agents. It is not an official Devin logo, and AgenticBAR is not affiliated with, certified by, or endorsed by Cognition.
+- **One quiet tray button** — dim when idle, gently pulsing while work is active, amber when approval is waiting.
+- **Count badge** — shown when multiple Devin sessions are running.
+- **Native session segments** — task name, state, and elapsed time for each session.
+- **Live stats** — running, waiting, and done counts, plus the model when reported by the session process.
+- **Correct-window activation** — tapping a session raises the matching Terminal window and tab.
+- **Explicit approvals only** — Allow sends `1`, Always sends `4`, and Reject sends Escape. AgenticBAR never auto-approves.
+- **Auto-collapsing modal** — closes after an action or after eight seconds without interaction.
+- **Reduce Motion respected** — working state becomes static instead of pulsing.
+- **System strip untouched** — no fake media keys, no copied brightness/volume/mute controls, no preference rewrites.
 
 ## Requirements
 
@@ -111,24 +130,16 @@ open ~/Applications/AgenticBAR.app
 
 The app lives in the menu bar and has no Dock icon. Its menu provides **Pause**, **Launch at Login**, **Open Config Folder**, and **Quit**.
 
-For development, `make build` also creates `.build/release/AgenticBAR.app` without installing it.
-
 ## Permissions and why they are needed
 
-macOS will ask for two kinds of permission on first use:
+macOS may ask for two kinds of permission:
 
-1. **Accessibility** — required to post key events. AgenticBAR uses this only when a Touch Bar control is tapped: Esc, approval responses, brightness, volume, and mute.
-2. **Automation permission for Terminal** — required to read Terminal window titles, the visible text of the selected tab, and to raise the correct Terminal window before sending approval keys.
+1. **Accessibility** — required to post key events only when you tap Allow, Always, or Reject.
+2. **Automation permission for Terminal** — required to read Terminal window titles and the visible text of the selected tab, and to raise the correct Terminal window when you tap a session.
 
-The Terminal read is limited to window metadata and visible buffer text. AgenticBAR does not write to Terminal through AppleScript. Keystrokes are sent only after the corresponding Touch Bar button is pressed.
+The Terminal read is limited to window metadata and visible buffer text. AgenticBAR does not write to Terminal through AppleScript. Approval keystrokes are sent only after the corresponding Touch Bar button is pressed.
 
 If a permission prompt is missed, enable AgenticBAR in System Settings under **Privacy & Security → Accessibility** and **Privacy & Security → Automation**, then quit and reopen the app.
-
-## Control Strip behavior
-
-AgenticBAR uses the same system-modal Touch Bar presentation mechanism used by Touch Bar utilities such as Pock and MTMR. The runtime-only access is isolated in `Sources/AgenticBARCore/SystemModalTouchBar.swift`.
-
-The app does **not** write Touch Bar preferences, does **not** change `com.apple.touchbar.agent`, and does **not** customize the owner's Control Strip. It only presents its modal bar while a Devin session exists and dismisses that bar when sessions end, the app is paused, or the app terminates. If the process crashes, the modal presentation disappears with the process and macOS restores the normal strip.
 
 ## Configuration
 
@@ -142,20 +153,11 @@ Example:
 
 ```json
 {
-  "pollIntervalSeconds": 1,
-  "rightSideControls": [
-    "brightnessDown",
-    "brightnessUp",
-    "volumeDown",
-    "volumeUp",
-    "mute"
-  ]
+  "pollIntervalSeconds": 1
 }
 ```
 
-`rightSideControls` chooses which system controls are pinned at the right edge. Their order is fixed to match the normal Control Strip. `pollIntervalSeconds` is clamped to at least one second; idle periods automatically back off to reduce CPU use.
-
-The config file is user data and is not stored in this repository.
+`pollIntervalSeconds` is clamped to at least one second; idle periods automatically back off to reduce CPU use. A v1 `rightSideControls` key, if present in an old config file, is ignored because v2 never replaces or reimplements the system Control Strip.
 
 ## Preview renders
 
@@ -166,7 +168,7 @@ swift build
 .build/debug/AgenticBAR --render-previews docs/images
 ```
 
-`--render-previews` is a development-only mode. It does not read Terminal, does not present a Touch Bar, and does not use any real session data.
+`--render-previews` is a development-only mode. It does not read Terminal, does not present a Touch Bar, and does not use real session data.
 
 ## Uninstall
 
@@ -182,13 +184,16 @@ The app is intentionally small:
 
 - `SessionSource` is the extension point for future agents. Devin Terminal support implements this protocol; a future Grok source can be added without changing the Touch Bar layer.
 - `DevinProcessScanner`, `TerminalSnapshotReader`, and `DevinStateParser` detect sessions and classify visible Terminal state.
-- `SessionTracker` owns ordering, focus cycling, approval-target selection, and the short lived done state.
-- `TouchBarAnimationPlanner` maps session state to motion declaratively and is unit-tested, including Reduce Motion behavior.
-- `TouchBarViewFactory` builds the real controls shared by the live Touch Bar and the offscreen renderer.
-- `KeySender` and `MediaKeySender` post key events only in response to user taps.
+- `SessionTracker` owns ordering, selection, approval-target selection, and the short-lived done state.
+- `TouchBarAppearancePlanner` maps session state to tray appearance declaratively and is unit-tested, including Reduce Motion behavior.
+- `TouchBarExpansionStateMachine` owns expand, action-close, timeout, and empty-session collapse behavior.
+- `SystemTrayTouchBarController` owns exactly one system-tray item.
+- `ExpandedTouchBarController` owns the temporary native system-modal bar.
+- `TrayButtonFactory` and `ExpandedControlFactory` build the real controls shared by the live Touch Bar and the offscreen renderer.
+- `KeySender` posts approval key events only in response to user taps.
 
-Tests use Swift Testing because Xcode Command Line Tools do not include XCTest. They cover config normalization, process parsing, window-title parsing, state parsing, Terminal snapshot decoding, session tracking, and animation planning without requiring Touch Bar hardware.
+Tests use Swift Testing because Xcode Command Line Tools do not include XCTest. They cover config normalization, process parsing, window-title parsing, state parsing, Terminal snapshot decoding, session tracking, tray appearance mapping, and expand/collapse behavior without requiring Touch Bar hardware.
 
 ## Human verification
 
-Parsing, packaging, motion mapping, and process behavior are covered by automated tests and smoke checks. The exact feel of the shimmer, long-press gesture, approval slide-in, and physical Touch Bar presentation should still be checked once on real hardware.
+Parsing, packaging, appearance mapping, expand/collapse logic, and process behavior are covered by automated tests and smoke checks. The exact feel of the tray pulse, segmented-control selection, native close button, and physical Touch Bar presentation should still be checked once on real hardware.

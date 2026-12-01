@@ -31,7 +31,7 @@ public struct SessionTracker {
                     completionStartedAt[session.id] = now
                 }
                 if let started = completionStartedAt[session.id],
-                   now.timeIntervalSince(started) <= TouchBarMotionTiming.doneCycle {
+                   now.timeIntervalSince(started) <= SessionTiming.doneStateDuration {
                     sortedSessions[index] = session.replacingState(.done)
                 } else {
                     completionStartedAt.removeValue(forKey: session.id)
@@ -105,7 +105,9 @@ private extension AgentSession {
             taskName: taskName,
             state: state,
             windowID: windowID,
-            tty: tty
+            tty: tty,
+            elapsedSeconds: elapsedSeconds,
+            modelName: modelName
         )
     }
 }
