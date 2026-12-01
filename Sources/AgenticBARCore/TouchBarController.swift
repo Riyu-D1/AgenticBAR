@@ -23,6 +23,7 @@ public final class TouchBarController {
 
     public var onSessionActivate: ((String) -> Void)?
     public var onApproval: ((ApprovalAction) -> Void)?
+    public var onExpandedBarClosed: (() -> Void)?
 
     private let trayController = SystemTrayTouchBarController()
     private let expandedController = ExpandedTouchBarController()
@@ -36,6 +37,9 @@ public final class TouchBarController {
         }
         expandedController.onApproval = { [weak self] action in
             self?.onApproval?(action)
+        }
+        expandedController.onDidClose = { [weak self] in
+            self?.onExpandedBarClosed?()
         }
     }
 
@@ -61,8 +65,17 @@ public final class TouchBarController {
         ))
     }
 
+    public func expandExpandedBar() {
+        trayController.reassertPresence()
+        expandedController.expand()
+    }
+
     public func collapseExpandedBar() {
         expandedController.collapse()
+    }
+
+    public func reassertTray() {
+        trayController.reassertPresence()
     }
 
     /// Removes the tray item as well as the modal bar. Used on quit; simply

@@ -10,8 +10,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var statusItem: NSStatusItem?
     private var statusMenuItem: NSMenuItem?
+    private var openTouchBarMenuItem: NSMenuItem?
     private var pauseMenuItem: NSMenuItem?
     private var launchAtLoginMenuItem: NSMenuItem?
+    private var trayPersistenceController: TrayPersistenceController?
+    private var hotKeyController: GlobalHotKeyController?
     private var isPaused = false
     private var permissionMessage: String?
     private var accessibilityTrusted = true
@@ -29,6 +32,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         setUpTouchBarCallbacks()
         setUpMenuBarItem()
         _ = touchBarController.setEnabled(true)
+        setUpTrayPersistence()
+        setUpGlobalHotKey()
         accessibilityTrusted = KeySender.ensureTrusted()
 
         let monitor = SessionMonitor(
@@ -44,6 +49,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationWillTerminate(_ notification: Notification) {
         monitor?.stop()
+        trayPersistenceController?.stop()
+        hotKeyController?.stop()
         touchBarController.shutdown()
         print("AgenticBAR stopped")
         fflush(stdout)
@@ -65,6 +72,33 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             self.performOnSource(for: target) { source in
                 try source.sendApproval(action, to: target)
             }
+        }
+        touchBarController.onExpandedBarClosed = { [weak self] in
+            self?.trayPersistenceController?.expandedModalDidClose()
+        }
+    }
+
+    private func setUpTrayPersistence() {
+        let controller = TrayPersistenceController(reassert: { [weak self] _ in
+            self?.touchBarController.reassertTray()
+        })
+        controller.isEnabled = !isPaused
+        controller.start()
+        trayPersistenceController = controller
+    }
+
+    private func setUpGlobalHotKey() {
+        guard let hotKey = GlobalHotKey.parse(config.openTouchBarHotKey) else { return }
+        let controller = GlobalHotKeyController(hotKey: hotKey)
+        controller.onHotKey = { [weak self] in
+            DispatchQueue.main.async {
+                self?.openOnTouchBar()
+            }
+        }
+        if controller.start() {
+            hotKeyController = controller
+        } else {
+            NSLog("AgenticBAR: could not register \(hotKey.canonicalString) as the Touch Bar hotkey")
         }
     }
 
@@ -120,6 +154,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(status)
         menu.addItem(.separator())
 
+        let openTouchBar = NSMenuItem(title: "Open on Touch Bar", action: #selector(openOnTouchBar), keyEquivalent: "")
+        openTouchBar.target = self
+        openTouchBarMenuItem = openTouchBar
+        menu.addItem(openTouchBar)
+
         let pause = NSMenuItem(title: "Pause", action: #selector(togglePause), keyEquivalent: "")
         pause.target = self
         pauseMenuItem = pause
@@ -158,6 +197,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             statusMenuItem?.title = sessionCount == 1 ? "1 Devin session" : "\(sessionCount) Devin sessions"
         }
+        openTouchBarMenuItem?.isEnabled = !isPaused
         pauseMenuItem?.title = isPaused ? "Resume" : "Pause"
         launchAtLoginMenuItem?.state = LoginItemController.isEnabled ? .on : .off
     }
@@ -173,8 +213,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         return "Session detection error"
     }
 
+    @objc private func openOnTouchBar() {
+        guard !isPaused else { return }
+        _ = touchBarController.setEnabled(true)
+        touchBarController.expandExpandedBar()
+    }
+
     @objc private func togglePause() {
         isPaused.toggle()
+        trayPersistenceController?.isEnabled = !isPaused
         refreshTouchBar()
         updateMenuState()
     }

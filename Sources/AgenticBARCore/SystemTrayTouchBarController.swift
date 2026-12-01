@@ -32,6 +32,16 @@ public final class SystemTrayTouchBarController: NSObject {
         return true
     }
 
+    /// Re-registers the already-retained tray item and re-asserts mini-strip
+    /// presence. Both calls are intentionally idempotent: ControlStrip can drop
+    /// either one after app switches, wake, or strip geometry transitions.
+    public func reassertPresence() {
+        guard isInstalled, let trayItem else { return }
+        SystemModalTouchBar.showsNativeCloseBox(true)
+        SystemModalTouchBar.addSystemTrayItem(trayItem)
+        SystemModalTouchBar.setControlStripPresence(true)
+    }
+
     public func uninstall() {
         guard isInstalled, let trayItem else { return }
         trayButton?.layer?.removeAnimation(forKey: Self.pulseAnimationKey)

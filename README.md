@@ -69,12 +69,32 @@ real session content.
    used by MTMR and Pock.
 3. Tapping the item calls `presentSystemModalTouchBar` with the tray item's
    identifier. macOS supplies the modal close button.
-4. The expanded bar closes immediately after a session or approval action, or
+4. The tray registration is re-asserted after app switches, wake, screen
+   unlock, Control Strip presentation changes, modal close, and a quiet
+   heartbeat. The key-value-observable `NSTouchBar.isVisible` property tells
+   AgenticBAR when the system-owned close button dismissed the modal. macOS 15
+   can otherwise forget third-party tray presence without a public notification.
+5. The expanded bar closes immediately after a session or approval action, or
    automatically after eight seconds.
-5. On pause or quit, AgenticBAR dismisses the modal bar and removes its tray
+6. On pause or quit, AgenticBAR dismisses the modal bar and removes its tray
    item. It never writes Touch Bar preferences or customization settings.
 
 The private API access is isolated in `Sources/AgenticBARCore/SystemModalTouchBar.swift` and is looked up at runtime. If a future macOS version removes it, AgenticBAR degrades to no Touch Bar UI rather than changing Control Strip settings.
+
+### Expanded Control Strip mode
+
+macOS does not show third-party mini-strip tray items while **Touch Bar shows**
+is set to **Expanded Control Strip** (`PresentationModeGlobal =
+fullControlStrip`). AgenticBAR therefore leaves the native expanded keys in
+place and provides two other ways to open the temporary sessions view:
+
+- press **ctrl+opt+D** anywhere (configurable), or
+- choose **Open on Touch Bar** from the AgenticBAR menu bar menu.
+
+The global shortcut uses Carbon `RegisterEventHotKey`; it does not require an
+event tap, Input Monitoring permission, or any change to the native Control
+Strip keys. The same menu item and shortcut also work in the normal
+app-with-Control-Strip mode as a fallback when the tray item is unavailable.
 
 ## Native appearance
 
@@ -103,6 +123,8 @@ endorsed by Cognition.
 - **Explicit approvals only** — Allow sends `1`, Always sends `4`, and Reject sends Escape. AgenticBAR never auto-approves.
 - **Auto-collapsing modal** — closes after an action or after eight seconds without interaction.
 - **Reduce Motion respected** — working state becomes static instead of pulsing.
+- **Persistent tray registration** — re-asserted after app switches, wake, unlock, strip transitions, and modal close.
+- **Expanded Control Strip fallback** — `ctrl+opt+D` or the menu bar item opens sessions without replacing native keys.
 - **System strip untouched** — no fake media keys, no copied brightness/volume/mute controls, no preference rewrites.
 
 ## Requirements
@@ -128,7 +150,7 @@ make install
 open ~/Applications/AgenticBAR.app
 ```
 
-The app lives in the menu bar and has no Dock icon. Its menu provides **Pause**, **Launch at Login**, **Open Config Folder**, and **Quit**.
+The app lives in the menu bar and has no Dock icon. Its menu provides **Open on Touch Bar**, **Pause**, **Launch at Login**, **Open Config Folder**, and **Quit**.
 
 ## Permissions and why they are needed
 
@@ -153,11 +175,12 @@ Example:
 
 ```json
 {
+  "openTouchBarHotKey": "ctrl+opt+D",
   "pollIntervalSeconds": 1
 }
 ```
 
-`pollIntervalSeconds` is clamped to at least one second; idle periods automatically back off to reduce CPU use. A v1 `rightSideControls` key, if present in an old config file, is ignored because v2 never replaces or reimplements the system Control Strip.
+`pollIntervalSeconds` is clamped to at least one second; idle periods automatically back off to reduce CPU use. `openTouchBarHotKey` accepts modifier names `ctrl`, `opt`, `cmd`, and `shift` plus a letter, digit, function key, or a named key such as `space`; invalid values fall back to `ctrl+opt+D`. A v1 `rightSideControls` key, if present in an old config file, is ignored because v2 never replaces or reimplements the system Control Strip.
 
 ## Preview renders
 
@@ -187,13 +210,16 @@ The app is intentionally small:
 - `SessionTracker` owns ordering, selection, approval-target selection, and the short-lived done state.
 - `TouchBarAppearancePlanner` maps session state to tray appearance declaratively and is unit-tested, including Reduce Motion behavior.
 - `TouchBarExpansionStateMachine` owns expand, action-close, timeout, and empty-session collapse behavior.
+- `TrayPersistenceController` maps app-switch, wake, unlock, strip-transition, modal-close, and heartbeat triggers to idempotent tray re-assertion.
+- `TouchBarPresentationModeReader` reads (but never writes) the system `PresentationModeGlobal` value so expanded-Control-Strip transitions are recognized.
+- `GlobalHotKeyController` registers the configurable fallback shortcut through Carbon rather than an accessibility event tap.
 - `SystemTrayTouchBarController` owns exactly one system-tray item.
 - `ExpandedTouchBarController` owns the temporary native system-modal bar.
 - `TrayButtonFactory` and `ExpandedControlFactory` build the real controls shared by the live Touch Bar and the offscreen renderer.
 - `KeySender` posts approval key events only in response to user taps.
 
-Tests use Swift Testing because Xcode Command Line Tools do not include XCTest. They cover config normalization, process parsing, window-title parsing, state parsing, Terminal snapshot decoding, session tracking, tray appearance mapping, and expand/collapse behavior without requiring Touch Bar hardware.
+Tests use Swift Testing because Xcode Command Line Tools do not include XCTest. They cover config normalization, hotkey parsing, process parsing, window-title parsing, state parsing, Terminal snapshot decoding, session tracking, tray appearance mapping, expand/collapse behavior, and every tray re-assertion trigger without requiring Touch Bar hardware.
 
 ## Human verification
 
-Parsing, packaging, appearance mapping, expand/collapse logic, and process behavior are covered by automated tests and smoke checks. The exact feel of the tray pulse, segmented-control selection, native close button, and physical Touch Bar presentation should still be checked once on real hardware.
+Parsing, packaging, appearance mapping, expand/collapse logic, hotkey parsing, re-assertion routing, and process behavior are covered by automated tests and smoke checks. The exact feel of the tray pulse, segmented-control selection, native close button, global shortcut, and physical Touch Bar presentation should still be checked once on real hardware.

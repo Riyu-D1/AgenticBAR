@@ -33,6 +33,21 @@ struct ConfigTests {
         #expect(config == AgenticBarConfig(pollIntervalSeconds: 2))
     }
 
+
+    @Test func customOpenTouchBarHotKeyIsPreservedAndCanonicalized() throws {
+        let json = #"{"openTouchBarHotKey":"control+option+d"}"#
+        let config = try JSONDecoder().decode(AgenticBarConfig.self, from: Data(json.utf8)).normalized()
+
+        #expect(config.openTouchBarHotKey == "ctrl+opt+D")
+    }
+
+    @Test func invalidOpenTouchBarHotKeyFallsBackToDefault() throws {
+        let json = #"{"openTouchBarHotKey":"not-a-key"}"#
+        let config = try JSONDecoder().decode(AgenticBarConfig.self, from: Data(json.utf8)).normalized()
+
+        #expect(config.openTouchBarHotKey == GlobalHotKey.default.canonicalString)
+    }
+
     @Test func invalidConfigFallsBackToDefault() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)

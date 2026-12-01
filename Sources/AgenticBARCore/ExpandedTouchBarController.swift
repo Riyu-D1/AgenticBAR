@@ -19,6 +19,7 @@ public struct ExpandedTouchBarInput: Equatable {
 public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
     public var onSessionSelected: ((String) -> Void)?
     public var onApproval: ((ApprovalAction) -> Void)?
+    public var onDidClose: (() -> Void)?
 
     private var input = ExpandedTouchBarInput(sessions: [], selectedSessionID: nil, approvalSession: nil)
     private var machine = TouchBarExpansionStateMachine()
@@ -26,6 +27,7 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
     private var sessionControl: NSSegmentedControl?
     private var statsLabel: NSTextField?
     private var autoCloseTimer: Timer?
+    private var visibilityObservation: NSKeyValueObservation?
     private var structuralFingerprint = StructuralFingerprint(sessionIDs: [], showsApproval: false)
 
     public var isExpanded: Bool {
@@ -79,23 +81,56 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
         sessionControl = nil
         statsLabel = nil
 
+        visibilityObservation?.invalidate()
+        visibilityObservation = nil
         if let oldBar = touchBar, oldBar !== bar {
             SystemModalTouchBar.dismiss(oldBar)
         }
         touchBar = bar
+        visibilityObservation = bar.observe(\.isVisible, options: [.new]) { [weak self, weak bar] _, _ in
+            DispatchQueue.main.async {
+                guard let self, let bar, self.touchBar === bar else { return }
+                if !bar.isVisible {
+                    self.systemModalWasClosedExternally()
+                }
+            }
+        }
         SystemModalTouchBar.present(bar, placement: 1)
         refreshDynamicControls()
     }
 
     private func dismissPresentedBar() {
+        let wasPresented = touchBar != nil
         autoCloseTimer?.invalidate()
         autoCloseTimer = nil
+        visibilityObservation?.invalidate()
+        visibilityObservation = nil
         if let touchBar {
             SystemModalTouchBar.dismiss(touchBar)
         }
         touchBar = nil
         sessionControl = nil
         statsLabel = nil
+        if wasPresented {
+            onDidClose?()
+        }
+    }
+
+    /// The native close box is owned by macOS, so it does not call any app
+    /// action. NSTouchBar.isVisible is KVO-observable and is the public signal
+    /// that the system modal has gone away; use it to reset our state machine
+    /// and re-assert the tray item instead of leaving the controller expanded
+    /// forever.
+    private func systemModalWasClosedExternally() {
+        machine.collapse()
+        autoCloseTimer?.invalidate()
+        autoCloseTimer = nil
+        visibilityObservation?.invalidate()
+        visibilityObservation = nil
+        touchBar = nil
+        sessionControl = nil
+        statsLabel = nil
+        onDidClose?()
     }
 
     private func scheduleAutoCloseTimer() {
