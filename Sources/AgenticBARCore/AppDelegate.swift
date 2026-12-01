@@ -22,6 +22,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         print("AgenticBAR started")
+        print("System-modal Touch Bar API: \(SystemModalTouchBar.isSupported ? "supported" : "unsupported")")
         fflush(stdout)
 
         config = configStore.load()
