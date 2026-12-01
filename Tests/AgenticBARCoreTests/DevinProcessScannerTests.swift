@@ -36,6 +36,27 @@ struct DevinProcessScannerTests {
         #expect(scan.interactiveTTYs.isEmpty)
     }
 
+    @Test func extractsElapsedTimeAndModelByTTY() {
+        let output = """
+         7952 ttys100 12:34 devin            devin --model swe-2.1-max -- Read the task file
+         81975 ttys102 1-02:03:04 devin       devin --model=opus --cloud
+        """
+
+        let scan = DevinProcessScanner.parse(psOutput: output)
+
+        #expect(scan.metadataByTTY["/dev/ttys100"]?.elapsedSeconds == 754)
+        #expect(scan.metadataByTTY["/dev/ttys100"]?.modelName == "swe-2.1-max")
+        #expect(scan.metadataByTTY["/dev/ttys102"]?.elapsedSeconds == 93_784)
+        #expect(scan.metadataByTTY["/dev/ttys102"]?.modelName == "opus")
+    }
+
+    @Test func elapsedTimeParserSupportsPsShapes() {
+        #expect(DevinProcessScanner.parseElapsedSeconds("12:34") == 754)
+        #expect(DevinProcessScanner.parseElapsedSeconds("02:03:04") == 7_384)
+        #expect(DevinProcessScanner.parseElapsedSeconds("1-02:03:04") == 93_784)
+        #expect(DevinProcessScanner.parseElapsedSeconds("bad") == nil)
+    }
+
     @Test func interactiveCommandRecognition() {
         #expect(DevinProcessScanner.isInteractiveDevinCommand("devin"))
         #expect(DevinProcessScanner.isInteractiveDevinCommand("devin --model swe-2-1-low -- test"))
