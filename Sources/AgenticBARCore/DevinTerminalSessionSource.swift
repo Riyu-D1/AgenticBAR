@@ -1,0 +1,76 @@
+import Foundation
+
+public final class DevinTerminalSessionSource: SessionSource {
+    public let sourceName = "devin-terminal"
+
+    private let processScanner: DevinProcessScanner
+    private let terminalReader: TerminalSnapshotReader
+    private let terminalInteractor: TerminalInteractor
+    private var automationRetryAfter = Date.distantPast
+    private var lastAutomationError: Error?
+
+    public init(processScanner: DevinProcessScanner = DevinProcessScanner(),
+                terminalReader: TerminalSnapshotReader = TerminalSnapshotReader(),
+                terminalInteractor: TerminalInteractor = TerminalInteractor()) {
+        self.processScanner = processScanner
+        self.terminalReader = terminalReader
+        self.terminalInteractor = terminalInteractor
+    }
+
+    public func fetchSessions() throws -> [AgentSession] {
+        let processScan = processScanner.scan()
+        guard processScan.hasInteractiveDevinProcess else { return [] }
+
+        // A first-run Automation prompt can make osascript hang until a human
+        // answers it. After a failure, back off briefly rather than spawning a
+        // new osascript on every poll.
+        if Date() < automationRetryAfter {
+            if let lastAutomationError { throw lastAutomationError }
+            return []
+        }
+
+        let windows: [TerminalWindowSnapshot]
+        do {
+            windows = try terminalReader.read()
+            lastAutomationError = nil
+        } catch {
+            lastAutomationError = error
+            automationRetryAfter = Date().addingTimeInterval(10)
+            throw error
+        }
+
+        return windows.compactMap { window in
+            guard window.busy,
+                  matchesInteractiveTTY(window.tty, interactiveTTYs: processScan.interactiveTTYs),
+                  let taskName = DevinWindowTitleParser.taskName(fromWindowTitle: window.title) else {
+                return nil
+            }
+            return AgentSession(
+                id: "\(sourceName)-window-\(window.id)",
+                sourceName: sourceName,
+                taskName: taskName,
+                state: DevinStateParser.parse(visibleBuffer: window.contents),
+                windowID: window.id,
+                tty: window.tty
+            )
+        }
+    }
+
+    private func matchesInteractiveTTY(_ windowTTY: String?, interactiveTTYs: Set<String>) -> Bool {
+        guard !interactiveTTYs.isEmpty else {
+            // Detached Devin processes do not expose a tty in ps. In that
+            // case fall back to the window title rather than hiding sessions.
+            return true
+        }
+        guard let windowTTY else { return false }
+        return interactiveTTYs.contains(windowTTY)
+    }
+
+    public func activate(session: AgentSession) throws {
+        try terminalInteractor.activate(windowID: session.windowID, tty: session.tty)
+    }
+
+    public func sendApproval(_ action: ApprovalAction, to session: AgentSession) throws {
+        try terminalInteractor.sendApproval(action, windowID: session.windowID, tty: session.tty)
+    }
+}

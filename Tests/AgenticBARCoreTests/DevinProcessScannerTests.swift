@@ -1,0 +1,47 @@
+import Testing
+@testable import AgenticBARCore
+
+struct DevinProcessScannerTests {
+    @Test func parsesInteractiveSessionsAndIgnoresACPChildren() {
+        let output = """
+         7952 ttys100 devin            devin --model swe-2-1-max -- Read the task file
+         7972 ttys100 devin            /Users/example/.local/bin/devin acp --process-model=in-process
+         81975 ttys102 devin            devin
+         81976 ttys102 devin            devin acp --process-model=in-process
+        """
+
+        let scan = DevinProcessScanner.parse(psOutput: output)
+        #expect(scan.interactiveCount == 2)
+        #expect(scan.interactiveTTYs == ["/dev/ttys100", "/dev/ttys102"])
+        #expect(scan.hasInteractiveDevinProcess)
+    }
+
+    @Test func ignoresSubcommandsAndPrintMode() {
+        let output = """
+          100 ??       devin            devin list
+          101 ??       devin            devin acp --process-model=in-process
+          102 ??       devin            devin -p fix this
+          103 ??       devin            devin --print fix this
+          104 ??       devin            devin --cloud
+        """
+
+        let scan = DevinProcessScanner.parse(psOutput: output)
+        #expect(scan.interactiveCount == 1)
+    }
+
+    @Test func detachedInteractiveProcessStillCounts() {
+        let output = " 11199 ??       devin            devin --permission-mode normal -- run tests"
+        let scan = DevinProcessScanner.parse(psOutput: output)
+        #expect(scan.interactiveCount == 1)
+        #expect(scan.interactiveTTYs.isEmpty)
+    }
+
+    @Test func interactiveCommandRecognition() {
+        #expect(DevinProcessScanner.isInteractiveDevinCommand("devin"))
+        #expect(DevinProcessScanner.isInteractiveDevinCommand("devin --model swe-2-1-low -- test"))
+        #expect(DevinProcessScanner.isInteractiveDevinCommand("/opt/devin/bin/devin --cloud"))
+        #expect(!DevinProcessScanner.isInteractiveDevinCommand("devin acp --process-model=in-process"))
+        #expect(!DevinProcessScanner.isInteractiveDevinCommand("devin list"))
+        #expect(!DevinProcessScanner.isInteractiveDevinCommand("notdevin -- test"))
+    }
+}

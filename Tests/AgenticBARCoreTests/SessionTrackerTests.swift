@@ -1,0 +1,84 @@
+import Testing
+@testable import AgenticBARCore
+
+struct SessionTrackerTests {
+    @Test func sortsSessionsAndInitiallyFocusesWaitingSession() {
+        var tracker = SessionTracker()
+        tracker.update([
+            session(id: "idle", windowID: 20, state: .idle),
+            session(id: "waiting", windowID: 10, state: .waitingApproval),
+            session(id: "working", windowID: 30, state: .working)
+        ])
+
+        #expect(tracker.sessions.map(\.id) == ["waiting", "idle", "working"])
+        #expect(tracker.focusedSessionID == "waiting")
+    }
+
+    @Test func tapFocusesAnotherSessionThenCyclesWhenTappedAgain() {
+        var tracker = SessionTracker()
+        tracker.update([
+            session(id: "one", windowID: 1, state: .idle),
+            session(id: "two", windowID: 2, state: .working),
+            session(id: "three", windowID: 3, state: .idle)
+        ])
+
+        #expect(tracker.focusedSessionID == "one")
+        tracker.tap(sessionID: "two")
+        #expect(tracker.focusedSessionID == "two")
+        tracker.tap(sessionID: "two")
+        #expect(tracker.focusedSessionID == "three")
+        tracker.tap(sessionID: "three")
+        #expect(tracker.focusedSessionID == "one")
+    }
+
+    @Test func focusSurvivesUpdatesAndMovesWhenSessionDisappears() {
+        var tracker = SessionTracker()
+        tracker.update([
+            session(id: "one", windowID: 1, state: .idle),
+            session(id: "two", windowID: 2, state: .working)
+        ])
+        tracker.tap(sessionID: "two")
+
+        tracker.update([
+            session(id: "one", windowID: 1, state: .waitingApproval),
+            session(id: "two", windowID: 2, state: .idle)
+        ])
+        #expect(tracker.focusedSessionID == "two")
+
+        tracker.update([session(id: "one", windowID: 1, state: .waitingApproval)])
+        #expect(tracker.focusedSessionID == "one")
+    }
+
+    @Test func approvalSessionPrefersFocusedWaitingSession() {
+        var tracker = SessionTracker()
+        tracker.update([
+            session(id: "waiting-one", windowID: 1, state: .waitingApproval),
+            session(id: "waiting-two", windowID: 2, state: .waitingApproval)
+        ])
+        #expect(tracker.approvalSession?.id == "waiting-one")
+
+        tracker.tap(sessionID: "waiting-two")
+        #expect(tracker.approvalSession?.id == "waiting-two")
+    }
+
+    @Test func approvalSessionFallsBackToFirstWaitingSession() {
+        var tracker = SessionTracker()
+        tracker.update([
+            session(id: "focused-working", windowID: 1, state: .working),
+            session(id: "waiting", windowID: 2, state: .waitingApproval)
+        ])
+        tracker.tap(sessionID: "focused-working")
+        #expect(tracker.approvalSession?.id == "waiting")
+    }
+
+    private func session(id: String, windowID: Int, state: SessionState) -> AgentSession {
+        AgentSession(
+            id: id,
+            sourceName: "test",
+            taskName: "Task \(id)",
+            state: state,
+            windowID: windowID,
+            tty: nil
+        )
+    }
+}
