@@ -6,15 +6,18 @@ public final class TouchBarController: NSObject, NSTouchBarDelegate {
         public var focusedSessionID: String?
         public var approvalSession: AgentSession?
         public var pinnedControls: [SystemControl]
+        public var reduceMotion: Bool
 
         public init(sessions: [AgentSession],
                     focusedSessionID: String?,
                     approvalSession: AgentSession?,
-                    pinnedControls: [SystemControl]) {
+                    pinnedControls: [SystemControl],
+                    reduceMotion: Bool) {
             self.sessions = sessions
             self.focusedSessionID = focusedSessionID
             self.approvalSession = approvalSession
             self.pinnedControls = pinnedControls
+            self.reduceMotion = reduceMotion
         }
     }
 
@@ -43,7 +46,7 @@ public final class TouchBarController: NSObject, NSTouchBarDelegate {
 
         let bar = NSTouchBar()
         bar.delegate = self
-        var identifiers: [NSTouchBarItem.Identifier] = [.escapeKey]
+        var identifiers: [NSTouchBarItem.Identifier] = [.escapeKey, .agentMark]
         identifiers += input.sessions.map { NSTouchBarItem.Identifier(sessionIdentifierPrefix + $0.id) }
         if input.approvalSession != nil {
             identifiers += [.approvalAllow, .approvalAlways, .approvalReject]
@@ -67,112 +70,74 @@ public final class TouchBarController: NSObject, NSTouchBarDelegate {
 
     public func touchBar(_ touchBar: NSTouchBar,
                          makeItemForIdentifier identifier: NSTouchBarItem.Identifier) -> NSTouchBarItem? {
+        guard let input = presentedInput else { return nil }
+        let visualState = TouchBarAnimationPlanner.aggregateState(
+            sessions: input.sessions,
+            approvalSession: input.approvalSession
+        )
+        let plan = TouchBarAnimationPlanner.plan(for: visualState, reduceMotion: input.reduceMotion)
+
         if identifier == .escapeKey {
-            return textButton(identifier, title: "esc", action: #selector(escapeTapped))
+            let button = TouchBarViewFactory.makeEscapeButton()
+            button.target = self
+            button.action = #selector(escapeTapped)
+            return item(identifier, view: button)
+        }
+        if identifier == .agentMark {
+            return item(identifier, view: TouchBarViewFactory.makeMarkView(animation: plan.mark))
         }
         if let session = sessionsByIdentifier[identifier.rawValue] {
-            return sessionItem(identifier, session: session)
+            let focused = session.id == input.focusedSessionID
+            let button = TouchBarViewFactory.makePill(session: session, focused: focused, plan: plan)
+            button.tapAction = { [weak self] in self?.onSessionTap?(session.id) }
+            button.longPressAction = { [weak self] in self?.onSessionLongPress?(session.id) }
+            return item(identifier, view: button)
         }
 
         switch identifier {
         case .approvalAllow:
-            return textButton(identifier, title: "Allow", action: #selector(allowTapped))
+            return approvalItem(identifier, action: .allowOnce, selector: #selector(allowTapped), plan: plan)
         case .approvalAlways:
-            return textButton(identifier, title: "Always", action: #selector(alwaysTapped))
+            return approvalItem(identifier, action: .alwaysAllow, selector: #selector(alwaysTapped), plan: plan)
         case .approvalReject:
-            let item = textButton(identifier, title: "Reject", action: #selector(rejectTapped))
-            (item.view as? NSButton)?.bezelColor = NSColor(srgbRed: 0.45, green: 0.12, blue: 0.10, alpha: 1)
-            return item
+            return approvalItem(identifier, action: .reject, selector: #selector(rejectTapped), plan: plan)
         case .controlBrightnessDown:
-            return controlItem(identifier, control: .brightnessDown, symbol: "sun.min", fallbackTitle: "B-")
+            return controlItem(identifier, control: .brightnessDown)
         case .controlBrightnessUp:
-            return controlItem(identifier, control: .brightnessUp, symbol: "sun.max", fallbackTitle: "B+")
+            return controlItem(identifier, control: .brightnessUp)
         case .controlVolumeDown:
-            return controlItem(identifier, control: .volumeDown, symbol: "speaker.wave.1", fallbackTitle: "V-")
+            return controlItem(identifier, control: .volumeDown)
         case .controlVolumeUp:
-            return controlItem(identifier, control: .volumeUp, symbol: "speaker.wave.3", fallbackTitle: "V+")
+            return controlItem(identifier, control: .volumeUp)
         case .controlMute:
-            return controlItem(identifier, control: .mute, symbol: "speaker.slash", fallbackTitle: "Mute")
+            return controlItem(identifier, control: .mute)
         default:
             return nil
         }
     }
 
-    private func sessionItem(_ identifier: NSTouchBarItem.Identifier,
-                             session: AgentSession) -> NSCustomTouchBarItem {
+    private func item(_ identifier: NSTouchBarItem.Identifier, view: NSView) -> NSCustomTouchBarItem {
         let item = NSCustomTouchBarItem(identifier: identifier)
-        let button = SessionPillButton(frame: .zero)
-        let focused = session.id == presentedInput?.focusedSessionID
-        button.attributedTitle = attributedSessionTitle(for: session, focused: focused)
-        button.bezelColor = focused
-            ? NSColor(white: 0.28, alpha: 1)
-            : NSColor(white: 0.16, alpha: 1)
-        button.setAccessibilityLabel("\(session.taskName), \(accessibilityState(for: session.state))")
-        button.tapAction = { [weak self] in self?.onSessionTap?(session.id) }
-        button.longPressAction = { [weak self] in self?.onSessionLongPress?(session.id) }
-        if let cell = button.cell as? NSButtonCell {
-            cell.lineBreakMode = .byTruncatingTail
-        }
-        button.widthAnchor.constraint(lessThanOrEqualToConstant: 170).isActive = true
-        item.view = button
+        item.view = view
         return item
     }
 
-    private func attributedSessionTitle(for session: AgentSession, focused: Bool) -> NSAttributedString {
-        let dotColor: NSColor
-        switch session.state {
-        case .working: dotColor = .systemOrange
-        case .waitingApproval: dotColor = .systemRed
-        case .idle: dotColor = .systemGreen
-        }
-
-        let font = NSFont.systemFont(ofSize: 13, weight: focused ? .semibold : .regular)
-        let result = NSMutableAttributedString()
-        result.append(NSAttributedString(string: "● ", attributes: [
-            .foregroundColor: dotColor,
-            .font: font
-        ]))
-        result.append(NSAttributedString(
-            string: DevinWindowTitleParser.shortenedTaskName(session.taskName, maximumCharacters: 18),
-            attributes: [
-                .foregroundColor: focused ? NSColor.white : NSColor(white: 0.78, alpha: 1),
-                .font: font
-            ]
-        ))
-        return result
-    }
-
-    private func accessibilityState(for state: SessionState) -> String {
-        switch state {
-        case .working: return "working"
-        case .waitingApproval: return "waiting for approval"
-        case .idle: return "idle"
-        }
-    }
-
-    private func textButton(_ identifier: NSTouchBarItem.Identifier,
-                            title: String,
-                            action: Selector) -> NSCustomTouchBarItem {
-        let item = NSCustomTouchBarItem(identifier: identifier)
-        item.view = NSButton(title: title, target: self, action: action)
-        return item
+    private func approvalItem(_ identifier: NSTouchBarItem.Identifier,
+                              action approvalAction: ApprovalAction,
+                              selector: Selector,
+                              plan: TouchBarAnimationPlan) -> NSCustomTouchBarItem {
+        let button = TouchBarViewFactory.makeApprovalButton(action: approvalAction, plan: plan)
+        button.target = self
+        button.action = selector
+        return item(identifier, view: button)
     }
 
     private func controlItem(_ identifier: NSTouchBarItem.Identifier,
-                             control: SystemControl,
-                             symbol: String,
-                             fallbackTitle: String) -> NSCustomTouchBarItem {
-        let item = NSCustomTouchBarItem(identifier: identifier)
-        let button = NSButton(title: fallbackTitle, target: self, action: #selector(systemControlTapped(_:)))
-        button.identifier = NSUserInterfaceItemIdentifier(control.rawValue)
-        if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: control.rawValue) {
-            image.isTemplate = true
-            button.image = image
-            button.imagePosition = .imageOnly
-            button.title = ""
-        }
-        item.view = button
-        return item
+                             control: SystemControl) -> NSCustomTouchBarItem {
+        let button = TouchBarViewFactory.makeSystemControlButton(control: control)
+        button.target = self
+        button.action = #selector(systemControlTapped(_:))
+        return item(identifier, view: button)
     }
 
     private func controlIdentifier(for control: SystemControl) -> NSTouchBarItem.Identifier {
@@ -208,46 +173,9 @@ public final class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 }
 
-private final class SessionPillButton: NSButton {
-    var tapAction: (() -> Void)?
-    var longPressAction: (() -> Void)?
-    private var longPressFired = false
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        bezelStyle = .rounded
-
-        let click = NSClickGestureRecognizer(target: self, action: #selector(handleClick))
-        click.allowedTouchTypes = .direct
-        addGestureRecognizer(click)
-
-        let longPress = NSPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
-        longPress.minimumPressDuration = 0.55
-        longPress.allowedTouchTypes = .direct
-        addGestureRecognizer(longPress)
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    @objc private func handleClick() {
-        if longPressFired {
-            longPressFired = false
-            return
-        }
-        tapAction?()
-    }
-
-    @objc private func handleLongPress(_ recognizer: NSPressGestureRecognizer) {
-        guard recognizer.state == .began else { return }
-        longPressFired = true
-        longPressAction?()
-    }
-}
-
 private extension NSTouchBarItem.Identifier {
     static let escapeKey = Self("dev.agenticbar.escape")
+    static let agentMark = Self("dev.agenticbar.agent-mark")
     static let approvalAllow = Self("dev.agenticbar.approval.allow")
     static let approvalAlways = Self("dev.agenticbar.approval.always")
     static let approvalReject = Self("dev.agenticbar.approval.reject")

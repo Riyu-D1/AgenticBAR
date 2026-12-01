@@ -103,7 +103,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             sessions: tracker.sessions,
             focusedSessionID: tracker.focusedSessionID,
             approvalSession: tracker.approvalSession,
-            pinnedControls: config.rightSideControls
+            pinnedControls: config.rightSideControls,
+            reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         ))
     }
 

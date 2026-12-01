@@ -3,6 +3,7 @@ import Foundation
 public enum SessionState: String, Codable, Equatable {
     case working
     case waitingApproval
+    case done
     case idle
 }
 

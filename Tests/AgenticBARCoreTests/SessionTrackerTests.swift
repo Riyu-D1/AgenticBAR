@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import AgenticBARCore
 
@@ -69,6 +70,31 @@ struct SessionTrackerTests {
         ])
         tracker.tap(sessionID: "focused-working")
         #expect(tracker.approvalSession?.id == "waiting")
+    }
+
+
+    @Test func workingToIdleBecomesDoneBrieflyThenSettles() {
+        var tracker = SessionTracker()
+        let start = Date(timeIntervalSince1970: 100)
+        tracker.update([session(id: "one", windowID: 1, state: .working)], now: start)
+        tracker.update([session(id: "one", windowID: 1, state: .idle)], now: start.addingTimeInterval(1))
+
+        #expect(tracker.sessions.first?.state == .done)
+
+        tracker.update(
+            [session(id: "one", windowID: 1, state: .idle)],
+            now: start.addingTimeInterval(1 + TouchBarMotionTiming.doneCycle + 0.1)
+        )
+        #expect(tracker.sessions.first?.state == .idle)
+    }
+
+    @Test func waitingApprovalToIdleDoesNotCountAsDone() {
+        var tracker = SessionTracker()
+        let start = Date(timeIntervalSince1970: 200)
+        tracker.update([session(id: "one", windowID: 1, state: .waitingApproval)], now: start)
+        tracker.update([session(id: "one", windowID: 1, state: .idle)], now: start.addingTimeInterval(1))
+
+        #expect(tracker.sessions.first?.state == .idle)
     }
 
     private func session(id: String, windowID: Int, state: SessionState) -> AgentSession {

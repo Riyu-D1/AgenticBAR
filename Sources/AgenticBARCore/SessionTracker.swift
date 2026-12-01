@@ -5,14 +5,45 @@ import Foundation
 public struct SessionTracker {
     public private(set) var sessions: [AgentSession] = []
     public private(set) var focusedSessionID: String?
+    private var completionStartedAt: [String: Date] = [:]
 
     public init() {}
 
     public mutating func update(_ newSessions: [AgentSession]) {
-        sessions = newSessions.sorted { lhs, rhs in
+        update(newSessions, now: Date())
+    }
+
+    public mutating func update(_ newSessions: [AgentSession], now: Date) {
+        let previousStates = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0.state) })
+        var sortedSessions = newSessions.sorted { lhs, rhs in
             if lhs.windowID == rhs.windowID { return lhs.id < rhs.id }
             return lhs.windowID < rhs.windowID
         }
+
+        // Devin's terminal buffer does not expose a separate persistent done
+        // state. Preserve a brief completion state when a session transitions
+        // from working back to its idle prompt, then let it settle to idle.
+        for index in sortedSessions.indices {
+            let session = sortedSessions[index]
+            switch session.state {
+            case .idle:
+                if previousStates[session.id] == .working {
+                    completionStartedAt[session.id] = now
+                }
+                if let started = completionStartedAt[session.id],
+                   now.timeIntervalSince(started) <= TouchBarMotionTiming.doneCycle {
+                    sortedSessions[index] = session.replacingState(.done)
+                } else {
+                    completionStartedAt.removeValue(forKey: session.id)
+                }
+            case .done, .working, .waitingApproval:
+                completionStartedAt.removeValue(forKey: session.id)
+            }
+        }
+
+        let liveIDs = Set(sortedSessions.map(\.id))
+        completionStartedAt = completionStartedAt.filter { liveIDs.contains($0.key) }
+        sessions = sortedSessions
 
         if let focusedSessionID, sessions.contains(where: { $0.id == focusedSessionID }) {
             return
@@ -63,5 +94,18 @@ public struct SessionTracker {
 
     private var preferredFocus: AgentSession? {
         sessions.first { $0.state == .waitingApproval } ?? sessions.first
+    }
+}
+
+private extension AgentSession {
+    func replacingState(_ state: SessionState) -> AgentSession {
+        AgentSession(
+            id: id,
+            sourceName: sourceName,
+            taskName: taskName,
+            state: state,
+            windowID: windowID,
+            tty: tty
+        )
     }
 }
