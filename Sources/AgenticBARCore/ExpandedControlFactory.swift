@@ -74,6 +74,7 @@ public final class SessionDetailView: NSView {
     private let titleLabel = NSTextField(labelWithString: "")
     private let subtitleLabel = NSTextField(labelWithString: "")
     private let openButton: NSButton
+    private let copyButton: NSButton
     private var approvalButtons: [NSButton] = []
 
     public init(session: AgentSession,
@@ -82,14 +83,23 @@ public final class SessionDetailView: NSView {
                 openTarget: AnyObject?,
                 openAction: Selector?,
                 approvalTarget: AnyObject?,
-                approvalAction: Selector?) {
+                approvalAction: Selector?,
+                copyTarget: AnyObject? = nil,
+                copyAction: Selector? = nil) {
         openButton = ExpandedControlFactory.makeTextButton(
             title: "Open Terminal",
             symbolName: "terminal",
             target: openTarget,
             action: openAction
         )
-        super.init(frame: NSRect(x: 0, y: 0, width: 760, height: 28))
+        copyButton = ExpandedControlFactory.makeTextButton(
+            title: "",
+            symbolName: "doc.on.doc",
+            target: copyTarget,
+            action: copyAction
+        )
+        copyButton.setAccessibilityLabel("Copy task name")
+        super.init(frame: NSRect(x: 0, y: 0, width: 900, height: 30))
         wantsLayer = true
 
         stateImageView.frame = NSRect(x: 0, y: 4, width: 19, height: 19)
@@ -109,10 +119,12 @@ public final class SessionDetailView: NSView {
         subtitleLabel.frame = NSRect(x: 25, y: 1, width: 430, height: 13)
         addSubview(subtitleLabel)
 
-        openButton.frame = NSRect(x: 458, y: 2, width: 132, height: 24)
+        openButton.frame = NSRect(x: 458, y: 2, width: 118, height: 26)
         addSubview(openButton)
+        copyButton.frame = NSRect(x: 582, y: 2, width: 34, height: 26)
+        addSubview(copyButton)
 
-        var x: CGFloat = 600
+        var x: CGFloat = 624
         if showsApproval {
             for action in [ApprovalAction.allowOnce, .alwaysAllow, .reject] {
                 let button = ExpandedControlFactory.makeApprovalButton(
@@ -120,7 +132,7 @@ public final class SessionDetailView: NSView {
                     target: approvalTarget,
                     action: approvalAction
                 )
-                button.frame = NSRect(x: x, y: 2, width: action == .alwaysAllow ? 82 : 74, height: 24)
+                button.frame = NSRect(x: x, y: 2, width: action == .alwaysAllow ? 82 : 74, height: 26)
                 addSubview(button)
                 approvalButtons.append(button)
                 x += (action == .alwaysAllow ? 82 : 74) + 6

@@ -40,11 +40,25 @@ public final class TouchBarController {
     private let trayController = SystemTrayTouchBarController()
     private let expandedController = ExpandedTouchBarController()
     private var lastCompletionEventCount: Int?
+    private var isPeeking = false
 
     public init() {
-        trayController.onTap = { [weak self] in
-            self?.trayController.reassertPresence()
-            self?.expandedController.toggle()
+    trayController.onTap = { [weak self] in
+            guard let self else { return }
+            self.isPeeking = false
+            self.trayController.reassertPresence()
+            self.expandedController.toggle()
+        }
+        trayController.onPeekStart = { [weak self] in
+            guard let self, !self.expandedController.isExpanded else { return }
+            self.isPeeking = true
+            self.trayController.reassertPresence()
+            self.expandedController.expand()
+        }
+        trayController.onPeekEnd = { [weak self] in
+            guard let self, self.isPeeking else { return }
+            self.isPeeking = false
+            self.expandedController.collapse()
         }
         expandedController.onSessionSelected = { [weak self] sessionID in
             self?.onSessionActivate?(sessionID)

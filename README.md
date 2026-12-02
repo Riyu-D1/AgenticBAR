@@ -2,6 +2,8 @@
 
 **Devin CLI sessions, native to the MacBook Touch Bar.**
 
+![Native expand, detail, and completion flow](docs/images/native-flow.gif)
+
 ![Expanded Devin session bar](docs/images/expanded-list-three-sessions.png)
 
 AgenticBAR leaves the real macOS Control Strip alone. It adds exactly one
@@ -51,11 +53,12 @@ it, a soft haptic. macOS Reduce Motion turns the movement off.
 
 ![Expanded session statistics cluster](docs/images/expanded-stats.png)
 
-The list uses native-feeling `NSButton` pills. Each pill has a coloured state
-dot (blue working, amber waiting, green done, red error), a thin elapsed-time
-indicator, and a middle-truncated task name. The compact stats cluster on the
-right shows running, waiting, done today, total active time, and the model
-when Devin reports one.
+The list is a native `NSScrubber` with momentum, overflow indicators, rounded
+selection, and animated insertion/removal. Each item uses SF Symbols with
+hierarchical colour (blue working, amber waiting, green done, red error),
+rounded numeric elapsed time, and a middle-truncated task name. The compact
+stats cluster on the right shows running, waiting, done today, total active
+time, and the model when Devin reports one.
 
 ### Expanded: session detail
 
@@ -64,9 +67,11 @@ when Devin reports one.
 Tapping a session pill drills into detail. The detail view shows the task,
 state, elapsed time, latest visible action or step, and model. **Open
 Terminal** raises the correct Terminal window; Allow, Always, and Reject
-appear when that session is waiting. The leading control changes from `x` to
-`‹` for back, Escape closes the modal, and tapping the tray pill toggles it
-closed too.
+appear when that session is waiting, alongside a copy-task control. Long-press
+a session scrubber item to open the same quick-action detail surface. The
+leading control changes from `x` to `‹` for back, Escape closes the modal,
+and tapping the tray pill toggles it closed too. Press-and-hold the tray pill
+for a transient peek; release closes it, while a tap pins it open.
 
 ### Empty and error states
 
@@ -89,8 +94,11 @@ usernames, paths, window titles, or real session content.
 2. Its visibility in the Control Strip is requested with
    `DFRElementSetControlStripPresenceForIdentifier`, the same private mechanism
    used by MTMR and Pock.
-3. Tapping the item calls `presentSystemModalTouchBar` with the tray item's
-   identifier. macOS supplies the modal close button.
+3. Tapping the item pins the sessions bar open; press-and-hold shows a
+   transient peek that closes on release. Because third-party Control Strip
+   items cannot use an `NSPopoverTouchBarItem` as a system-tray popover on this
+   hardware, the app uses `presentSystemModalTouchBar` while matching the
+   popover interaction model.
 4. The tray registration is re-asserted after app switches, wake, screen
    unlock, Control Strip presentation changes, modal close, and a quiet
    heartbeat. The key-value-observable `NSTouchBar.isVisible` property tells
@@ -126,10 +134,12 @@ app-with-Control-Strip mode as a fallback when the tray item is unavailable.
 The Touch Bar HIG treats the Touch Bar as an input surface, so v2 avoids a
 custom drawn strip. The expanded UI uses only:
 
-- `NSButton` for close/back, session pills, and actions
+- `NSScrubber` and `NSScrubberItemView` for session picking and momentum
+- `NSButton` for close/back, detail actions, and the tray
 - `NSTextField` for detail text and compact live stats
-- Core Animation layers for breath, pulse, progress, completion, and fades
-- SF Symbols, system fonts, system colors, and system tap feedback
+- Core Animation layers for breath, pulse, completion, and fades
+- SF Symbols with hierarchical colour, system fonts, rounded numeric type,
+  system colors, and system tap feedback
 
 The tray mark is the native SF Symbol `circle.hexagongrid` (with SF Symbol
 fallbacks on older systems). Cognition publishes Devin brand assets at
@@ -142,7 +152,7 @@ endorsed by Cognition.
 
 - **One quiet tray button** — dim when idle, gently pulsing while work is active, amber when approval is waiting.
 - **Count badge** — shown when multiple Devin sessions are running.
-- **Native session pills** — middle-truncated task, coloured state dot, elapsed time, and a thin progress indicator.
+- **Native session scrubber** — momentum, selection, animated insertion/removal, SF Symbol state, elapsed time, and long-press quick actions.
 - **Session detail navigation** — tap a pill for task/state/elapsed/latest step/model, then use back, Escape, close, or the tray pill.
 - **Live stats** — running, waiting, persistent done-today count, total active time, plus the model when reported.
 - **Correct-window activation** — Open Terminal raises the matching Terminal window and tab.
@@ -152,6 +162,7 @@ endorsed by Cognition.
 - **Friendly fallback states** — empty, Devin-not-found, and permission/error messages instead of blank UI.
 - **Persistent tray registration** — re-asserted after app switches, wake, unlock, strip transitions, and modal close.
 - **Expanded Control Strip fallback** — `ctrl+opt+D` or the menu bar item opens sessions without replacing native keys.
+- **Mac shell polish** — state-aware menu-bar symbol, sessions/stats menu, SwiftUI settings, standard About panel, launch-at-login control, and an original macOS-style asset-catalog app icon.
 - **System strip untouched** — no fake media keys, no copied brightness/volume/mute controls, no preference rewrites.
 
 ## Requirements
@@ -177,7 +188,11 @@ make install
 open ~/Applications/AgenticBAR.app
 ```
 
-The app lives in the menu bar and has no Dock icon. Its menu provides **Open on Touch Bar**, **Pause**, **Launch at Login**, **Open Config Folder**, and **Quit**.
+The app lives in the menu bar and has no Dock icon. Its state-aware menu shows
+live sessions and statistics, **Open on Touch Bar**, **Settings…**, **About
+AgenticBAR**, **Pause**, **Launch at Login**, **Open Config Folder**, and
+**Quit**. Settings provides the open shortcut, auto-close interval, animation
+preference, and launch at login.
 
 ## Permissions and why they are needed
 

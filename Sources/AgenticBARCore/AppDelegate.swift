@@ -16,6 +16,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var launchAtLoginMenuItem: NSMenuItem?
     private var trayPersistenceController: TrayPersistenceController?
     private var hotKeyController: GlobalHotKeyController?
+    private var settingsWindowController: SettingsWindowController?
+    private var menuFingerprint = ""
     private var isPaused = false
     private var permissionMessage: String?
     private var accessibilityTrusted = true
@@ -153,7 +155,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             status: expandedStatus(),
             autoCloseSeconds: config.expandedAutoCloseSeconds,
             completionEventCount: tracker.completionEventCount,
-            reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || !config.animationsEnabled
         ))
     }
 
@@ -173,65 +175,112 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setUpMenuBarItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let image = NSImage(systemSymbolName: "circle.hexagongrid", accessibilityDescription: "AgenticBAR") {
-            image.isTemplate = true
-            item.button?.image = image
-        } else {
-            item.button?.title = "D"
-        }
-
-        let menu = NSMenu()
-        let status = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
-        statusMenuItem = status
-        menu.addItem(status)
-        menu.addItem(.separator())
-
-        let openTouchBar = NSMenuItem(title: "Open on Touch Bar", action: #selector(openOnTouchBar), keyEquivalent: "")
-        openTouchBar.target = self
-        openTouchBarMenuItem = openTouchBar
-        menu.addItem(openTouchBar)
-
-        let pause = NSMenuItem(title: "Pause", action: #selector(togglePause), keyEquivalent: "")
-        pause.target = self
-        pauseMenuItem = pause
-        menu.addItem(pause)
-
-        let launch = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
-        launch.target = self
-        launchAtLoginMenuItem = launch
-        menu.addItem(launch)
-
-        menu.addItem(.separator())
-        let openConfig = NSMenuItem(title: "Open Config Folder", action: #selector(openConfigFolder), keyEquivalent: "")
-        openConfig.target = self
-        menu.addItem(openConfig)
-
-        menu.addItem(.separator())
-        let quit = NSMenuItem(title: "Quit AgenticBAR", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        quit.target = NSApp
-        menu.addItem(quit)
-
-        item.menu = menu
         statusItem = item
         updateMenuState()
     }
 
-    private func updateMenuState() {
-        let sessionCount = tracker.sessions.count
+    private func menuSymbolName() -> String {
+        if permissionMessage != nil { return "xmark.octagon" }
+        if tracker.sessions.contains(where: { $0.state == .waitingApproval }) { return "exclamationmark.triangle" }
+        if tracker.sessions.contains(where: { $0.state == .working }) { return "waveform" }
+        return "circle.hexagongrid"
+    }
+
+    private func rebuildMenu() {
+        let menu = NSMenu()
+        let statusTitle: String
         if isPaused {
-            statusMenuItem?.title = "AgenticBAR paused"
+            statusTitle = "AgenticBAR paused"
         } else if !accessibilityTrusted {
-            statusMenuItem?.title = "Accessibility permission needed"
+            statusTitle = "Accessibility permission needed"
         } else if let permissionMessage {
-            statusMenuItem?.title = permissionMessage
-        } else if sessionCount == 0 {
-            statusMenuItem?.title = "Watching for Devin sessions"
+            statusTitle = permissionMessage
+        } else if tracker.sessions.isEmpty {
+            statusTitle = "Watching for Devin sessions"
         } else {
-            statusMenuItem?.title = sessionCount == 1 ? "1 Devin session" : "\(sessionCount) Devin sessions"
+            statusTitle = tracker.sessions.count == 1 ? "1 Devin session" : "\(tracker.sessions.count) Devin sessions"
         }
-        openTouchBarMenuItem?.isEnabled = !isPaused
-        pauseMenuItem?.title = isPaused ? "Resume" : "Pause"
-        launchAtLoginMenuItem?.state = LoginItemController.isEnabled ? .on : .off
+        let status = NSMenuItem(title: statusTitle, action: nil, keyEquivalent: "")
+        status.isEnabled = false
+        menu.addItem(status)
+
+        let stats = SessionStatsPlanner.summary(
+            sessions: tracker.sessions,
+            completions: tracker.completionEvents,
+            selectedSession: tracker.focusedSession,
+            now: Date()
+        )
+        let statsItem = NSMenuItem(title: TouchBarAppearancePlanner.statsText(summary: stats), action: nil, keyEquivalent: "")
+        statsItem.isEnabled = false
+        menu.addItem(statsItem)
+        menu.addItem(.separator())
+
+        for session in tracker.sessions.prefix(5) {
+            let title = "\(TouchBarAppearancePlanner.longStateName(for: session.state)) — \(session.taskName) · \(TouchBarAppearancePlanner.compactElapsed(session.elapsedSeconds))"
+            let item = NSMenuItem(title: title, action: #selector(sessionMenuItemClicked(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = session.id
+            menu.addItem(item)
+        }
+        if !tracker.sessions.isEmpty { menu.addItem(.separator()) }
+
+        let openTouchBar = NSMenuItem(title: "Open on Touch Bar", action: #selector(openOnTouchBar), keyEquivalent: "")
+        openTouchBar.target = self
+        menu.addItem(openTouchBar)
+
+        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        settings.target = self
+        menu.addItem(settings)
+
+        let about = NSMenuItem(title: "About AgenticBAR", action: #selector(openAbout), keyEquivalent: "")
+        about.target = self
+        menu.addItem(about)
+        menu.addItem(.separator())
+
+        let pause = NSMenuItem(title: isPaused ? "Resume" : "Pause", action: #selector(togglePause), keyEquivalent: "")
+        pause.target = self
+        menu.addItem(pause)
+
+        let launch = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+        launch.target = self
+        launch.state = LoginItemController.isEnabled ? .on : .off
+        menu.addItem(launch)
+
+        let openConfig = NSMenuItem(title: "Open Config Folder", action: #selector(openConfigFolder), keyEquivalent: "")
+        openConfig.target = self
+        menu.addItem(openConfig)
+        menu.addItem(.separator())
+
+        let quit = NSMenuItem(title: "Quit AgenticBAR", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        quit.target = NSApp
+        menu.addItem(quit)
+        statusItem?.menu = menu
+    }
+
+    private func updateMenuState() {
+        if let image = NSImage(systemSymbolName: menuSymbolName(), accessibilityDescription: "AgenticBAR") {
+            image.isTemplate = true
+            statusItem?.button?.image = image
+        }
+        let stats = SessionStatsPlanner.summary(
+            sessions: tracker.sessions,
+            completions: tracker.completionEvents,
+            selectedSession: tracker.focusedSession,
+            now: Date()
+        )
+        let fingerprint = [
+            isPaused ? "paused" : "running",
+            accessibilityTrusted ? "trusted" : "untrusted",
+            permissionMessage ?? "ok",
+            menuSymbolName(),
+            TouchBarAppearancePlanner.statsText(summary: stats),
+            tracker.sessions.map { "\($0.id)|\($0.taskName)|\($0.state.rawValue)|\(TouchBarAppearancePlanner.compactElapsed($0.elapsedSeconds))" }.joined(separator: ";"),
+            LoginItemController.isEnabled ? "login" : "nologin"
+        ].joined(separator: "|")
+        if fingerprint != menuFingerprint {
+            menuFingerprint = fingerprint
+            rebuildMenu()
+        }
     }
 
     private static func userFacingErrorMessage(for error: String) -> String {
@@ -249,6 +298,37 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !isPaused else { return }
         _ = touchBarController.setEnabled(true)
         touchBarController.expandExpandedBar()
+    }
+
+    @objc private func sessionMenuItemClicked(_ sender: NSMenuItem) {
+        guard let sessionID = sender.representedObject as? String,
+              let session = tracker.session(id: sessionID) else { return }
+        performOnSource(for: session) { source in
+            try source.activate(session: session)
+        }
+    }
+
+    @objc private func openSettings() {
+        let controller = SettingsWindowController(
+            config: config,
+            launchAtLogin: LoginItemController.isEnabled
+        ) { [weak self] newConfig, launchAtLogin in
+            guard let self else { return }
+            self.config = newConfig.normalized()
+            self.configStore.save(self.config)
+            do { try LoginItemController.setEnabled(launchAtLogin) } catch {
+                NSLog("AgenticBAR: launch-at-login change failed — \(error.localizedDescription)")
+            }
+            self.refreshTouchBar()
+            self.updateMenuState()
+        }
+        settingsWindowController = controller
+        controller.present()
+    }
+
+    @objc private func openAbout() {
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(nil)
     }
 
     @objc private func togglePause() {

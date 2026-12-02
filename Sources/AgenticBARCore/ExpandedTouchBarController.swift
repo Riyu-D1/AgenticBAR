@@ -59,7 +59,7 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
     )
     private var machine = TouchBarExpansionStateMachine()
     private var touchBar: NSTouchBar?
-    private var sessionButtons: [String: SessionPillButton] = [:]
+    private let sessionScrubberController = SessionScrubberController()
     private var statsLabel: NSTextField?
     private var detailView: SessionDetailView?
     private var messageLabel: NSTextField?
@@ -80,6 +80,15 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
 
     public override init() {
         super.init()
+        sessionScrubberController.configure { [weak self] session in
+            self?.displayElapsed(for: session) ?? session.elapsedSeconds
+        }
+        sessionScrubberController.onSessionSelected = { [weak self] sessionID in
+            self?.drillIntoSession(sessionID)
+        }
+        sessionScrubberController.onSessionLongPressed = { [weak self] sessionID in
+            self?.showQuickActions(for: sessionID)
+        }
     }
 
     public func update(_ input: ExpandedTouchBarInput) {
@@ -149,11 +158,11 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
 
     private func itemIdentifiers() -> [NSTouchBarItem.Identifier] {
         if input.status != .sessions {
-            return [.navigation, .message, .flexibleSpace]
+            return [.message, .flexibleSpace]
         }
         switch machine.page {
         case .list:
-            return [.navigation, .sessionList, .flexibleSpace, .stats]
+            return [.sessionList, .flexibleSpace, .stats]
         case .detail:
             return [.navigation, .detail, .flexibleSpace]
         }
@@ -210,7 +219,6 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     private func clearControlReferences() {
-        sessionButtons.removeAll()
         statsLabel = nil
         detailView = nil
         messageLabel = nil
@@ -248,13 +256,11 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     private func refreshDynamicControls() {
-        for session in input.sessions {
-            sessionButtons[session.id]?.update(
-                session: session,
-                displayElapsedSeconds: displayElapsed(for: session),
-                isSelected: session.id == input.selectedSessionID
-            )
-        }
+        sessionScrubberController.update(
+            sessions: input.sessions,
+            selectedSessionID: input.selectedSessionID
+        )
+        sessionScrubberController.refreshVisibleItems()
         statsLabel?.stringValue = TouchBarAppearancePlanner.statsText(summary: displayedStats())
         if case .detail(let sessionID) = machine.page,
            let session = input.sessions.first(where: { $0.id == sessionID }) {
@@ -277,8 +283,8 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
             return customItem(identifier, view: button)
 
         case .escapeClose:
-            let button = NSButton(title: "esc", target: self, action: #selector(escapeTapped))
-            button.font = NSFont.systemFont(ofSize: 11, weight: .regular)
+            let button = NSButton(title: "", image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close") ?? NSImage(), target: self, action: #selector(escapeTapped))
+            button.bezelStyle = .rounded
             button.setAccessibilityLabel("Close Devin sessions")
             let item = NSCustomTouchBarItem(identifier: identifier)
             item.view = button
@@ -286,26 +292,14 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
             return item
 
         case .sessionList:
-            let stack = NSStackView()
-            stack.orientation = .horizontal
-            stack.spacing = 6
-            stack.distribution = .fillEqually
-            let width = min(620, max(180, CGFloat(input.sessions.count) * 176))
-            stack.widthAnchor.constraint(equalToConstant: width).isActive = true
-            stack.heightAnchor.constraint(equalToConstant: 24).isActive = true
-            sessionButtons.removeAll()
-            for session in input.sessions {
-                let button = ExpandedControlFactory.makeSessionButton(
-                    session: session,
-                    displayElapsedSeconds: displayElapsed(for: session),
-                    isSelected: session.id == input.selectedSessionID,
-                    target: self,
-                    action: #selector(sessionPillTapped(_:))
-                )
-                sessionButtons[session.id] = button
-                stack.addArrangedSubview(button)
-            }
-            return customItem(identifier, view: stack)
+            let scrubber = sessionScrubberController.scrubber
+            sessionScrubberController.update(
+                sessions: input.sessions,
+                selectedSessionID: input.selectedSessionID
+            )
+            scrubber.widthAnchor.constraint(equalToConstant: 500).isActive = true
+            scrubber.heightAnchor.constraint(equalToConstant: 30).isActive = true
+            return customItem(identifier, view: scrubber)
 
         case .stats:
             let label = ExpandedControlFactory.makeStatsLabel(
@@ -325,10 +319,12 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
                 openTarget: self,
                 openAction: #selector(openTerminalTapped),
                 approvalTarget: self,
-                approvalAction: #selector(approvalButtonTapped(_:))
+                approvalAction: #selector(approvalButtonTapped(_:)),
+                copyTarget: self,
+                copyAction: #selector(copyTaskTapped)
             )
-            view.widthAnchor.constraint(equalToConstant: 850).isActive = true
-            view.heightAnchor.constraint(equalToConstant: 28).isActive = true
+            view.widthAnchor.constraint(equalToConstant: 900).isActive = true
+            view.heightAnchor.constraint(equalToConstant: 30).isActive = true
             detailView = view
             return customItem(identifier, view: view)
 
@@ -364,10 +360,14 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
         collapse()
     }
 
-    @objc private func sessionPillTapped(_ sender: SessionPillButton) {
-        guard input.sessions.contains(where: { $0.id == sender.sessionID }) else { return }
-        machine.drillIntoSession(sender.sessionID, now: Date())
+    private func drillIntoSession(_ sessionID: String) {
+        guard input.sessions.contains(where: { $0.id == sessionID }) else { return }
+        machine.drillIntoSession(sessionID, now: Date())
         presentExpandedBar()
+    }
+
+    private func showQuickActions(for sessionID: String) {
+        drillIntoSession(sessionID)
     }
 
     @objc private func openTerminalTapped() {
@@ -375,6 +375,14 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
         machine.userActed()
         onSessionSelected?(sessionID)
         dismissPresentedBar(animated: true)
+    }
+
+    @objc private func copyTaskTapped() {
+        guard case .detail(let sessionID) = machine.page,
+              let session = input.sessions.first(where: { $0.id == sessionID }) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(session.taskName, forType: .string)
+        machine.userActed()
     }
 
     @objc private func approvalButtonTapped(_ sender: NSButton) {

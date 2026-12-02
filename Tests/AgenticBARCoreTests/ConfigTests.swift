@@ -57,6 +57,13 @@ struct ConfigTests {
         #expect(high.expandedAutoCloseSeconds == 60)
     }
 
+    @Test func animationsPreferenceDefaultsOnAndRoundTrips() throws {
+        #expect(AgenticBarConfig.default.animationsEnabled)
+        let json = #"{"animationsEnabled":false}"#
+        let config = try JSONDecoder().decode(AgenticBarConfig.self, from: Data(json.utf8)).normalized()
+        #expect(!config.animationsEnabled)
+    }
+
     @Test func invalidConfigFallsBackToDefault() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
