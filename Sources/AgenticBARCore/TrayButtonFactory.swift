@@ -3,39 +3,6 @@ import AppKit
 /// Builds the one custom view AgenticBAR adds to the system tray. It is a
 /// standard NSButton created with Apple's Touch Bar convenience initializer;
 /// only its SF Symbol image and state tint are customized.
-public final class TrayPressButton: NSButton {
-    public var onTap: (() -> Void)?
-    public var onPeekStart: (() -> Void)?
-    public var onPeekEnd: (() -> Void)?
-
-    private var holdTimer: Timer?
-    private var isPeeking = false
-
-    public override func mouseDown(with event: NSEvent) {
-        isPeeking = false
-        holdTimer?.invalidate()
-        holdTimer = Timer.scheduledTimer(withTimeInterval: 0.42, repeats: false) { [weak self] _ in
-            guard let self else { return }
-            self.isPeeking = true
-            self.onPeekStart?()
-        }
-        super.mouseDown(with: event)
-    }
-
-    public override func mouseUp(with event: NSEvent) {
-        holdTimer?.invalidate()
-        holdTimer = nil
-        let wasPeeking = isPeeking
-        isPeeking = false
-        super.mouseUp(with: event)
-        if wasPeeking {
-            onPeekEnd?()
-        } else if bounds.contains(convert(event.locationInWindow, from: nil)) {
-            onTap?()
-        }
-    }
-}
-
 public enum TrayButtonFactory {
     public static let buttonSize = NSSize(width: 64, height: 30)
 
@@ -47,8 +14,7 @@ public enum TrayButtonFactory {
             pulse: false,
             accessibilityLabel: "Devin"
         )
-        let button = TrayPressButton(image: image(for: initialAppearance), target: target, action: action)
-        if action == nil { button.action = nil }
+        let button = NSButton(image: image(for: initialAppearance), target: target, action: action)
         button.imagePosition = .imageOnly
         button.widthAnchor.constraint(equalToConstant: buttonSize.width).isActive = true
         button.heightAnchor.constraint(equalToConstant: buttonSize.height).isActive = true

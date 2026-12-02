@@ -110,7 +110,11 @@ A small runtime probe on the 2018 MacBook Pro confirmed that an
 `NSPopoverTouchBarItem` can be registered in the third-party system tray and
 its collapsed image appears correctly, but programmatic popover expansion does
 not take over the bar in that tray context on macOS 15. The native popover
-interaction is therefore matched around the supported system-modal path: tap
-pins open, press-and-hold opens a transient peek, and release closes it. The
+interaction is therefore implemented around the supported system-modal path:
+tap pins open or toggles closed through the tray button's normal target/action.
+A later hardware diagnostic showed that physical Control Strip delivery invokes
+that action without calling `mouseDown` on the button at all, so press-and-hold
+peek cannot be implemented reliably for a third-party tray item and is
+intentionally absent rather than allowed to interfere with tapping. The
 session picker itself is a real `NSScrubber`; private presentation remains
 limited to expansion and is still isolated behind runtime symbol lookup.

@@ -110,12 +110,14 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     public func expand() {
+        AgenticBarLog.touchBar.info("expanded bar expand requested")
         machine.expand(now: Date(), timeout: input.autoCloseSeconds)
         presentExpandedBar()
         scheduleTickTimer()
     }
 
     public func collapse() {
+        AgenticBarLog.touchBar.info("expanded bar collapse requested")
         machine.collapse()
         dismissPresentedBar(animated: true)
     }
@@ -208,6 +210,7 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     private func systemModalWasClosedExternally() {
+        AgenticBarLog.touchBar.info("expanded bar closed by system")
         machine.collapse()
         tickTimer?.invalidate()
         tickTimer = nil
@@ -231,6 +234,7 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
             guard let self else { return }
             let waiting = self.input.sessions.contains { $0.state == .waitingApproval }
             if self.machine.handleTimeout(now: Date(), isPaused: waiting) {
+                AgenticBarLog.touchBar.info("expanded bar auto-collapse requested")
                 self.dismissPresentedBar(animated: true)
                 return
             }

@@ -40,25 +40,13 @@ public final class TouchBarController {
     private let trayController = SystemTrayTouchBarController()
     private let expandedController = ExpandedTouchBarController()
     private var lastCompletionEventCount: Int?
-    private var isPeeking = false
 
     public init() {
-    trayController.onTap = { [weak self] in
+        trayController.onTap = { [weak self] in
             guard let self else { return }
-            self.isPeeking = false
+            AgenticBarLog.touchBar.info("tray tap toggles expanded bar")
             self.trayController.reassertPresence()
             self.expandedController.toggle()
-        }
-        trayController.onPeekStart = { [weak self] in
-            guard let self, !self.expandedController.isExpanded else { return }
-            self.isPeeking = true
-            self.trayController.reassertPresence()
-            self.expandedController.expand()
-        }
-        trayController.onPeekEnd = { [weak self] in
-            guard let self, self.isPeeking else { return }
-            self.isPeeking = false
-            self.expandedController.collapse()
         }
         expandedController.onSessionSelected = { [weak self] sessionID in
             self?.onSessionActivate?(sessionID)
@@ -106,6 +94,14 @@ public final class TouchBarController {
     public func expandExpandedBar() {
         trayController.reassertPresence()
         expandedController.expand()
+    }
+
+    internal var trayButtonForTesting: NSButton? {
+        trayController.installedButtonForTesting
+    }
+
+    internal var expandedControllerForTesting: ExpandedTouchBarController {
+        expandedController
     }
 
     public func collapseExpandedBar() {

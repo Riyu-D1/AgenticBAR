@@ -70,8 +70,10 @@ Terminal** raises the correct Terminal window; Allow, Always, and Reject
 appear when that session is waiting, alongside a copy-task control. Long-press
 a session scrubber item to open the same quick-action detail surface. The
 leading control changes from `x` to `‹` for back, Escape closes the modal,
-and tapping the tray pill toggles it closed too. Press-and-hold the tray pill
-for a transient peek; release closes it, while a tap pins it open.
+and tapping the tray pill toggles it closed too. The Control Strip tray pill
+uses the system-delivered `NSButton` action alone; press-and-hold peek is not
+implemented because physical Control Strip delivery does not expose reliable
+press tracking to third-party tray items.
 
 ### Empty and error states
 
@@ -94,11 +96,10 @@ usernames, paths, window titles, or real session content.
 2. Its visibility in the Control Strip is requested with
    `DFRElementSetControlStripPresenceForIdentifier`, the same private mechanism
    used by MTMR and Pock.
-3. Tapping the item pins the sessions bar open; press-and-hold shows a
-   transient peek that closes on release. Because third-party Control Strip
-   items cannot use an `NSPopoverTouchBarItem` as a system-tray popover on this
-   hardware, the app uses `presentSystemModalTouchBar` while matching the
-   popover interaction model.
+3. Tapping the item pins the sessions bar open or toggles it closed through a
+   real `NSButton` target/action. Because third-party Control Strip items
+   cannot use an `NSPopoverTouchBarItem` as a system-tray popover on this
+   hardware, the app uses `presentSystemModalTouchBar` for expansion.
 4. The tray registration is re-asserted after app switches, wake, screen
    unlock, Control Strip presentation changes, modal close, and a quiet
    heartbeat. The key-value-observable `NSTouchBar.isVisible` property tells

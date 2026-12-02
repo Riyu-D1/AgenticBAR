@@ -1,5 +1,6 @@
 import AppKit
 import QuartzCore
+import os
 
 private final class PassthroughImageView: NSImageView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -9,8 +10,6 @@ private final class PassthroughImageView: NSImageView {
 /// system's brightness, volume, mute, Siri, or other Control Strip items.
 public final class SystemTrayTouchBarController: NSObject {
     public var onTap: (() -> Void)?
-    public var onPeekStart: (() -> Void)?
-    public var onPeekEnd: (() -> Void)?
 
     private var trayItem: NSCustomTouchBarItem?
     private var trayButton: NSButton?
@@ -26,12 +25,7 @@ public final class SystemTrayTouchBarController: NSObject {
         guard SystemModalTouchBar.supportsSystemTray else { return false }
 
         SystemModalTouchBar.showsNativeCloseBox(true)
-        let button = TrayButtonFactory.makeButton(target: nil, action: nil)
-        if let pressButton = button as? TrayPressButton {
-            pressButton.onTap = { [weak self] in self?.onTap?() }
-            pressButton.onPeekStart = { [weak self] in self?.onPeekStart?() }
-            pressButton.onPeekEnd = { [weak self] in self?.onPeekEnd?() }
-        }
+        let button = TrayButtonFactory.makeButton(target: self, action: #selector(trayTapped))
         button.wantsLayer = true
         let mark = PassthroughImageView(image: button.image ?? NSImage())
         mark.frame = NSRect(x: 18, y: 5, width: 28, height: 20)
@@ -139,7 +133,12 @@ public final class SystemTrayTouchBarController: NSObject {
     }
 
     @objc private func trayTapped() {
+        AgenticBarLog.touchBar.info("tray tap received")
         onTap?()
+    }
+
+    internal var installedButtonForTesting: NSButton? {
+        trayButton
     }
 
     private static let pulseAnimationKey = "dev.agenticbar.tray.pulse"
