@@ -8,6 +8,7 @@ public final class DevinTerminalSessionSource: SessionSource {
     private let terminalInteractor: TerminalInteractor
     private var automationRetryAfter = Date.distantPast
     private var lastAutomationError: Error?
+    public private(set) var lastScanHadInteractiveProcess = false
 
     public init(processScanner: DevinProcessScanner = DevinProcessScanner(),
                 terminalReader: TerminalSnapshotReader = TerminalSnapshotReader(),
@@ -19,6 +20,7 @@ public final class DevinTerminalSessionSource: SessionSource {
 
     public func fetchSessions() throws -> [AgentSession] {
         let processScan = processScanner.scan()
+        lastScanHadInteractiveProcess = processScan.hasInteractiveDevinProcess
         guard processScan.hasInteractiveDevinProcess else { return [] }
 
         // A first-run Automation prompt can make osascript hang until a human
@@ -54,7 +56,8 @@ public final class DevinTerminalSessionSource: SessionSource {
                 windowID: window.id,
                 tty: window.tty,
                 elapsedSeconds: metadata?.elapsedSeconds,
-                modelName: metadata?.modelName
+                modelName: metadata?.modelName,
+                lastActivity: DevinStateParser.lastActivity(visibleBuffer: window.contents)
             )
         }
     }

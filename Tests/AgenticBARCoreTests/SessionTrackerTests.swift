@@ -82,6 +82,8 @@ struct SessionTrackerTests {
         ], now: start.addingTimeInterval(1))
 
         #expect(tracker.sessions.first?.state == .done)
+        #expect(tracker.completionEventCount == 1)
+        #expect(tracker.completionEvents.first?.sessionID == "one")
         #expect(tracker.sessions.first?.elapsedSeconds == 754)
         #expect(tracker.sessions.first?.modelName == "swe-2.1-max")
 

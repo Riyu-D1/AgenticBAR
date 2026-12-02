@@ -8,15 +8,27 @@ public final class TouchBarController {
         public var sessions: [AgentSession]
         public var selectedSessionID: String?
         public var approvalSession: AgentSession?
+        public var stats: SessionStatsSummary
+        public var status: ExpandedContentStatus
+        public var autoCloseSeconds: TimeInterval
+        public var completionEventCount: Int
         public var reduceMotion: Bool
 
         public init(sessions: [AgentSession],
                     selectedSessionID: String?,
                     approvalSession: AgentSession?,
+                    stats: SessionStatsSummary,
+                    status: ExpandedContentStatus,
+                    autoCloseSeconds: TimeInterval,
+                    completionEventCount: Int,
                     reduceMotion: Bool) {
             self.sessions = sessions
             self.selectedSessionID = selectedSessionID
             self.approvalSession = approvalSession
+            self.stats = stats
+            self.status = status
+            self.autoCloseSeconds = autoCloseSeconds
+            self.completionEventCount = completionEventCount
             self.reduceMotion = reduceMotion
         }
     }
@@ -27,10 +39,12 @@ public final class TouchBarController {
 
     private let trayController = SystemTrayTouchBarController()
     private let expandedController = ExpandedTouchBarController()
+    private var lastCompletionEventCount: Int?
 
     public init() {
         trayController.onTap = { [weak self] in
-            self?.expandedController.expand()
+            self?.trayController.reassertPresence()
+            self?.expandedController.toggle()
         }
         expandedController.onSessionSelected = { [weak self] sessionID in
             self?.onSessionActivate?(sessionID)
@@ -58,10 +72,20 @@ public final class TouchBarController {
             sessions: input.sessions,
             reduceMotion: input.reduceMotion
         ))
+        if let lastCompletionEventCount {
+            if input.completionEventCount > lastCompletionEventCount {
+                trayController.performCompletionFlourish(reduceMotion: input.reduceMotion)
+            }
+        }
+        lastCompletionEventCount = input.completionEventCount
         expandedController.update(ExpandedTouchBarInput(
             sessions: input.sessions,
             selectedSessionID: input.selectedSessionID,
-            approvalSession: input.approvalSession
+            approvalSession: input.approvalSession,
+            stats: input.stats,
+            status: input.status,
+            autoCloseSeconds: input.autoCloseSeconds,
+            reduceMotion: input.reduceMotion
         ))
     }
 

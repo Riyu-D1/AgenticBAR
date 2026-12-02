@@ -5,6 +5,7 @@ public enum SessionState: String, Codable, Equatable {
     case waitingApproval
     case done
     case idle
+    case error
 }
 
 public enum ApprovalAction: Equatable {
@@ -29,6 +30,7 @@ public struct AgentSession: Equatable {
     public let tty: String?
     public let elapsedSeconds: TimeInterval?
     public let modelName: String?
+    public let lastActivity: String?
 
     public init(id: String,
                 sourceName: String,
@@ -37,7 +39,8 @@ public struct AgentSession: Equatable {
                 windowID: Int,
                 tty: String?,
                 elapsedSeconds: TimeInterval? = nil,
-                modelName: String? = nil) {
+                modelName: String? = nil,
+                lastActivity: String? = nil) {
         self.id = id
         self.sourceName = sourceName
         self.taskName = taskName
@@ -46,5 +49,6 @@ public struct AgentSession: Equatable {
         self.tty = tty
         self.elapsedSeconds = elapsedSeconds
         self.modelName = modelName
+        self.lastActivity = lastActivity
     }
 }

@@ -48,6 +48,15 @@ struct ConfigTests {
         #expect(config.openTouchBarHotKey == GlobalHotKey.default.canonicalString)
     }
 
+    @Test func expandedAutoCloseDefaultsToEightSecondsAndIsClamped() throws {
+        #expect(AgenticBarConfig.default.normalized().expandedAutoCloseSeconds == 8)
+
+        let low = try JSONDecoder().decode(AgenticBarConfig.self, from: Data(#"{"expandedAutoCloseSeconds":1}"#.utf8)).normalized()
+        let high = try JSONDecoder().decode(AgenticBarConfig.self, from: Data(#"{"expandedAutoCloseSeconds":120}"#.utf8)).normalized()
+        #expect(low.expandedAutoCloseSeconds == 3)
+        #expect(high.expandedAutoCloseSeconds == 60)
+    }
+
     @Test func invalidConfigFallsBackToDefault() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)

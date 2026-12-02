@@ -5,9 +5,14 @@ import Foundation
 public struct SessionTracker {
     public private(set) var sessions: [AgentSession] = []
     public private(set) var focusedSessionID: String?
+    public private(set) var completionEvents: [SessionCompletion] = []
+    public private(set) var completionEventCount = 0
     private var completionStartedAt: [String: Date] = [:]
 
-    public init() {}
+    public init(completionEvents: [SessionCompletion] = []) {
+        self.completionEvents = completionEvents
+        self.completionEventCount = completionEvents.count
+    }
 
     public mutating func update(_ newSessions: [AgentSession]) {
         update(newSessions, now: Date())
@@ -29,6 +34,8 @@ public struct SessionTracker {
             case .idle:
                 if previousStates[session.id] == .working {
                     completionStartedAt[session.id] = now
+                    completionEvents.append(SessionCompletion(sessionID: session.id, finishedAt: now))
+                    completionEventCount += 1
                 }
                 if let started = completionStartedAt[session.id],
                    now.timeIntervalSince(started) <= SessionTiming.doneStateDuration {
@@ -36,13 +43,15 @@ public struct SessionTracker {
                 } else {
                     completionStartedAt.removeValue(forKey: session.id)
                 }
-            case .done, .working, .waitingApproval:
+            case .done, .working, .waitingApproval, .error:
                 completionStartedAt.removeValue(forKey: session.id)
             }
         }
 
         let liveIDs = Set(sortedSessions.map(\.id))
         completionStartedAt = completionStartedAt.filter { liveIDs.contains($0.key) }
+        let startOfToday = Calendar.current.startOfDay(for: now)
+        completionEvents = completionEvents.filter { $0.finishedAt >= startOfToday }
         sessions = sortedSessions
 
         if let focusedSessionID, sessions.contains(where: { $0.id == focusedSessionID }) {
@@ -107,7 +116,8 @@ private extension AgentSession {
             windowID: windowID,
             tty: tty,
             elapsedSeconds: elapsedSeconds,
-            modelName: modelName
+            modelName: modelName,
+            lastActivity: lastActivity
         )
     }
 }

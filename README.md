@@ -2,7 +2,7 @@
 
 **Devin CLI sessions, native to the MacBook Touch Bar.**
 
-![Expanded Devin session bar](docs/images/expanded-one-session.png)
+![Expanded Devin session bar](docs/images/expanded-list-three-sessions.png)
 
 AgenticBAR leaves the real macOS Control Strip alone. It adds exactly one
 small Devin tray button beside the system items. Tap that button and a native
@@ -14,7 +14,11 @@ Control Strip, collapsed (only the last item is AgenticBAR)
 … brightness · volume · mute · Siri · ⬡
 
 Expanded while Devin is working
-[x] [Build release · working · 30m]   1 running · swe-2.1-max
+[x] [● Build release · 30m] [● Review API patch · 8m]   1 running · 0 waiting · 1 done today · 38m active · swe-2.1-max
+
+Session detail
+[‹] Stabilize the migration test suite
+    Waiting for approval · 12m · Waiting to run migration tests · swe-2.1-max   [Open Terminal] [Allow] [Always] [Reject]
 ```
 
 AgenticBAR never redraws brightness, volume, mute, Siri, or any other system
@@ -30,36 +34,54 @@ them.
 | ![Idle tray button](docs/images/tray-idle.png) | ![Working tray button](docs/images/tray-working.png) | ![Approval tray button](docs/images/tray-approval.png) |
 
 The button is a standard `NSButton` in the system tray. It is dim while quiet,
-pulses gently while Devin works, turns amber when approval is needed, and uses
-a small count badge when several sessions are running. macOS Reduce Motion
-turns the pulse off.
+breathes slowly while Devin works, pulses amber when approval is needed, and
+uses a small count badge when several sessions are running. A completion makes
+the mark flash a one-shot SF Symbol checkmark and, when the machine supports
+it, a soft haptic. macOS Reduce Motion turns the movement off.
 
 ![Tray button with several sessions](docs/images/tray-multi.png)
 
-### Expanded: one session waiting for approval
+![Tray button after completion](docs/images/tray-done.png)
 
-![One-session expanded Touch Bar](docs/images/expanded-one-session.png)
+### Expanded: session list
 
-The session segmented control shows the task, state, and elapsed time. Live
-stats include the session counts and the model when the session process reports
-one. Allow, Always, and Reject are standard Touch Bar `NSButton` controls.
+![One-session expanded Touch Bar](docs/images/expanded-list-one-session.png)
 
-### Expanded: three sessions
+![Three-session expanded Touch Bar](docs/images/expanded-list-three-sessions.png)
 
-![Three-session expanded Touch Bar](docs/images/expanded-three-sessions.png)
+![Expanded session statistics cluster](docs/images/expanded-stats.png)
 
-Each session gets a native segment. Tapping a segment raises that session's
-Terminal window, then the bar closes. Approval controls appear only when the
-selected session is waiting.
+The list uses native-feeling `NSButton` pills. Each pill has a coloured state
+dot (blue working, amber waiting, green done, red error), a thin elapsed-time
+indicator, and a middle-truncated task name. The compact stats cluster on the
+right shows running, waiting, done today, total active time, and the model
+when Devin reports one.
 
-The `x` at the left of the expanded bar is the native system-modal close
-control in the real app. The preview represents that system affordance with a
-standard `xmark` button because the actual close control is drawn by macOS,
-not by AgenticBAR.
+### Expanded: session detail
 
-All renders use fixture task names and are drawn from the same control
-factories used by the app. They contain no usernames, paths, window titles, or
-real session content.
+![Session detail Touch Bar](docs/images/expanded-detail.png)
+
+Tapping a session pill drills into detail. The detail view shows the task,
+state, elapsed time, latest visible action or step, and model. **Open
+Terminal** raises the correct Terminal window; Allow, Always, and Reject
+appear when that session is waiting. The leading control changes from `x` to
+`‹` for back, Escape closes the modal, and tapping the tray pill toggles it
+closed too.
+
+### Empty and error states
+
+![Empty expanded Touch Bar](docs/images/expanded-empty.png)
+
+![Devin not found expanded Touch Bar](docs/images/expanded-devin-not-found.png)
+
+![Error expanded Touch Bar](docs/images/expanded-error.png)
+
+The empty, Devin-not-found, and permission/error states use short friendly
+text rather than a blank bar.
+
+The preview layout represents the system-modal ordering with the same control
+factories used by the app. All renders use fixture task names and contain no
+usernames, paths, window titles, or real session content.
 
 ## How it works
 
@@ -74,8 +96,11 @@ real session content.
    heartbeat. The key-value-observable `NSTouchBar.isVisible` property tells
    AgenticBAR when the system-owned close button dismissed the modal. macOS 15
    can otherwise forget third-party tray presence without a public notification.
-5. The expanded bar closes immediately after a session or approval action, or
-   automatically after eight seconds.
+5. The expanded bar uses a lightweight fade when opening, closing, and moving
+   between list and detail. It closes immediately after Open Terminal or an
+   approval action, or automatically after a configurable idle interval
+   (eight seconds by default). The idle timer pauses while any session is
+   waiting for approval; times refresh once per second only while visible.
 6. On pause or quit, AgenticBAR dismisses the modal bar and removes its tray
    item. It never writes Touch Bar preferences or customization settings.
 
@@ -101,9 +126,9 @@ app-with-Control-Strip mode as a fallback when the tray item is unavailable.
 The Touch Bar HIG treats the Touch Bar as an input surface, so v2 avoids a
 custom drawn strip. The expanded UI uses only:
 
-- `NSSegmentedControl` for session pills
-- `NSButton` for actions
-- `NSTextField` for compact live stats
+- `NSButton` for close/back, session pills, and actions
+- `NSTextField` for detail text and compact live stats
+- Core Animation layers for breath, pulse, progress, completion, and fades
 - SF Symbols, system fonts, system colors, and system tap feedback
 
 The tray mark is the native SF Symbol `circle.hexagongrid` (with SF Symbol
@@ -117,12 +142,14 @@ endorsed by Cognition.
 
 - **One quiet tray button** — dim when idle, gently pulsing while work is active, amber when approval is waiting.
 - **Count badge** — shown when multiple Devin sessions are running.
-- **Native session segments** — task name, state, and elapsed time for each session.
-- **Live stats** — running, waiting, and done counts, plus the model when reported by the session process.
-- **Correct-window activation** — tapping a session raises the matching Terminal window and tab.
+- **Native session pills** — middle-truncated task, coloured state dot, elapsed time, and a thin progress indicator.
+- **Session detail navigation** — tap a pill for task/state/elapsed/latest step/model, then use back, Escape, close, or the tray pill.
+- **Live stats** — running, waiting, persistent done-today count, total active time, plus the model when reported.
+- **Correct-window activation** — Open Terminal raises the matching Terminal window and tab.
 - **Explicit approvals only** — Allow sends `1`, Always sends `4`, and Reject sends Escape. AgenticBAR never auto-approves.
-- **Auto-collapsing modal** — closes after an action or after eight seconds without interaction.
-- **Reduce Motion respected** — working state becomes static instead of pulsing.
+- **Auto-collapsing modal** — configurable idle close, paused while approval is waiting.
+- **Reduce Motion respected** — breathing, pulsing, flourish movement, and fades become static.
+- **Friendly fallback states** — empty, Devin-not-found, and permission/error messages instead of blank UI.
 - **Persistent tray registration** — re-asserted after app switches, wake, unlock, strip transitions, and modal close.
 - **Expanded Control Strip fallback** — `ctrl+opt+D` or the menu bar item opens sessions without replacing native keys.
 - **System strip untouched** — no fake media keys, no copied brightness/volume/mute controls, no preference rewrites.
@@ -175,12 +202,15 @@ Example:
 
 ```json
 {
+  "expandedAutoCloseSeconds": 8,
   "openTouchBarHotKey": "ctrl+opt+D",
   "pollIntervalSeconds": 1
 }
 ```
 
-`pollIntervalSeconds` is clamped to at least one second; idle periods automatically back off to reduce CPU use. `openTouchBarHotKey` accepts modifier names `ctrl`, `opt`, `cmd`, and `shift` plus a letter, digit, function key, or a named key such as `space`; invalid values fall back to `ctrl+opt+D`. A v1 `rightSideControls` key, if present in an old config file, is ignored because v2 never replaces or reimplements the system Control Strip.
+`pollIntervalSeconds` is clamped to at least one second; idle periods automatically back off to reduce CPU use. `expandedAutoCloseSeconds` is clamped to 3–60 seconds and defaults to 8. `openTouchBarHotKey` accepts modifier names `ctrl`, `opt`, `cmd`, and `shift` plus a letter, digit, function key, or a named key such as `space`; invalid values fall back to `ctrl+opt+D`. A v1 `rightSideControls` key, if present in an old config file, is ignored because v2 never replaces or reimplements the system Control Strip.
+
+Completion statistics persist only opaque session identifiers and timestamps in `~/.agenticbar/completions.json` so "done today" survives relaunch; task names and Terminal contents are never persisted.
 
 ## Preview renders
 
@@ -191,7 +221,7 @@ swift build
 .build/debug/AgenticBAR --render-previews docs/images
 ```
 
-`--render-previews` is a development-only mode. It does not read Terminal, does not present a Touch Bar, and does not use real session data.
+`--render-previews` is a development-only mode. It does not read Terminal, does not present a Touch Bar, and does not use real session data. `--cpu-probe idle|expanded <seconds>` is the matching fixture-only power probe used for PR measurements; it does not read Terminal or real sessions.
 
 ## Uninstall
 
@@ -207,9 +237,10 @@ The app is intentionally small:
 
 - `SessionSource` is the extension point for future agents. Devin Terminal support implements this protocol; a future Grok source can be added without changing the Touch Bar layer.
 - `DevinProcessScanner`, `TerminalSnapshotReader`, and `DevinStateParser` detect sessions and classify visible Terminal state.
-- `SessionTracker` owns ordering, selection, approval-target selection, and the short-lived done state.
+- `SessionTracker` owns ordering, selection, approval-target selection, completion detection, and the short-lived done state.
+- `SessionStatsPlanner` and `CompletionStatsStore` compute and persist done-today statistics without storing task content.
 - `TouchBarAppearancePlanner` maps session state to tray appearance declaratively and is unit-tested, including Reduce Motion behavior.
-- `TouchBarExpansionStateMachine` owns expand, action-close, timeout, and empty-session collapse behavior.
+- `TouchBarExpansionStateMachine` owns expand, list/detail navigation, back, interaction-reset, action-close, timeout, and approval-paused idle behavior.
 - `TrayPersistenceController` maps app-switch, wake, unlock, strip-transition, modal-close, and heartbeat triggers to idempotent tray re-assertion.
 - `TouchBarPresentationModeReader` reads (but never writes) the system `PresentationModeGlobal` value so expanded-Control-Strip transitions are recognized.
 - `GlobalHotKeyController` registers the configurable fallback shortcut through Carbon rather than an accessibility event tap.
@@ -218,8 +249,8 @@ The app is intentionally small:
 - `TrayButtonFactory` and `ExpandedControlFactory` build the real controls shared by the live Touch Bar and the offscreen renderer.
 - `KeySender` posts approval key events only in response to user taps.
 
-Tests use Swift Testing because Xcode Command Line Tools do not include XCTest. They cover config normalization, hotkey parsing, process parsing, window-title parsing, state parsing, Terminal snapshot decoding, session tracking, tray appearance mapping, expand/collapse behavior, and every tray re-assertion trigger without requiring Touch Bar hardware.
+Tests use Swift Testing because Xcode Command Line Tools do not include XCTest. They cover config normalization, hotkey parsing, process parsing, window-title parsing, state/activity parsing, Terminal snapshot decoding, session tracking, stats maths, completion persistence, tray appearance and animation mapping, list/detail/back/auto-collapse behavior, and every tray re-assertion trigger without requiring Touch Bar hardware.
 
 ## Human verification
 
-Parsing, packaging, appearance mapping, expand/collapse logic, hotkey parsing, re-assertion routing, and process behavior are covered by automated tests and smoke checks. The exact feel of the tray pulse, segmented-control selection, native close button, global shortcut, and physical Touch Bar presentation should still be checked once on real hardware.
+Parsing, packaging, appearance and animation mapping, list/detail navigation, stats maths, hotkey parsing, re-assertion routing, and process behavior are covered by automated tests and smoke checks. The exact feel of the tray breathing, completion haptic, Escape replacement, and physical Touch Bar presentation should still be checked once on real hardware.

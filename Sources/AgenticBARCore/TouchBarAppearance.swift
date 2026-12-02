@@ -37,7 +37,7 @@ public enum TouchBarAppearancePlanner {
                 tintStyle: .attention,
                 opacity: 1,
                 badgeCount: badgeCount,
-                pulse: false,
+                pulse: !reduceMotion,
                 accessibilityLabel: accessibilityLabel(prefix: "Devin needs approval", sessions: sessions)
             )
         }
@@ -67,24 +67,57 @@ public enum TouchBarAppearancePlanner {
     }
 
     public static func statsText(sessions: [AgentSession], selectedSession: AgentSession?) -> String {
-        guard !sessions.isEmpty else { return "No running Devin sessions" }
+        let summary = SessionStatsPlanner.summary(
+            sessions: sessions,
+            completions: [],
+            selectedSession: selectedSession,
+            now: Date()
+        )
+        return statsText(summary: summary)
+    }
 
-        let running = sessions.filter { $0.state == .working }.count
-        let waiting = sessions.filter { $0.state == .waitingApproval }.count
-        let done = sessions.filter { $0.state == .done }.count
-        var parts: [String] = [
-            "\(running) running",
-            "\(waiting) waiting",
-            "\(done) done"
+    public static func statsText(summary: SessionStatsSummary) -> String {
+        var parts = [
+            "\(summary.running) running",
+            "\(summary.waiting) waiting",
+            "\(summary.doneToday) done today",
+            "\(compactElapsed(summary.totalActiveSeconds)) active"
         ]
-        if running == 0 && waiting == 0 && done == 0 {
-            parts.append(sessions.count == 1 ? "1 idle" : "\(sessions.count) idle")
-        }
-
-        if let model = selectedSession?.modelName ?? sessions.compactMap(\.modelName).first {
-            parts.append(model)
+        if let modelName = summary.modelName, !modelName.isEmpty {
+            parts.append(modelName)
         }
         return parts.joined(separator: " · ")
+    }
+
+    public static func pillTitle(for session: AgentSession, elapsedSeconds: TimeInterval?) -> String {
+        let task = DevinWindowTitleParser.shortenedTaskName(session.taskName, maximumCharacters: 28)
+        return "\(task) · \(compactElapsed(elapsedSeconds ?? session.elapsedSeconds))"
+    }
+
+    public static func detailSubtitle(for session: AgentSession, elapsedSeconds: TimeInterval?) -> String {
+        var parts = [
+            longStateName(for: session.state),
+            compactElapsed(elapsedSeconds ?? session.elapsedSeconds)
+        ]
+        if let activity = session.lastActivity, !activity.isEmpty {
+            parts.append(activity)
+        } else {
+            parts.append("No recent step reported")
+        }
+        if let modelName = session.modelName, !modelName.isEmpty {
+            parts.append(modelName)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    public static func longStateName(for state: SessionState) -> String {
+        switch state {
+        case .working: return "Working"
+        case .waitingApproval: return "Waiting for approval"
+        case .done: return "Done"
+        case .idle: return "Idle"
+        case .error: return "Error"
+        }
     }
 
     public static func compactElapsed(_ elapsedSeconds: TimeInterval?) -> String {
@@ -102,6 +135,7 @@ public enum TouchBarAppearancePlanner {
         case .waitingApproval: return "waiting"
         case .done: return "done"
         case .idle: return "idle"
+        case .error: return "error"
         }
     }
 

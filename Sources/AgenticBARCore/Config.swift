@@ -3,18 +3,22 @@ import Foundation
 public struct AgenticBarConfig: Codable, Equatable {
     public var pollIntervalSeconds: TimeInterval
     public var openTouchBarHotKey: String
+    public var expandedAutoCloseSeconds: TimeInterval
 
     public static let `default` = AgenticBarConfig(pollIntervalSeconds: 1.0)
 
     public init(pollIntervalSeconds: TimeInterval,
-                openTouchBarHotKey: String = GlobalHotKey.default.canonicalString) {
+                openTouchBarHotKey: String = GlobalHotKey.default.canonicalString,
+                expandedAutoCloseSeconds: TimeInterval = SessionTiming.expandedAutoCloseDelay) {
         self.pollIntervalSeconds = pollIntervalSeconds
         self.openTouchBarHotKey = openTouchBarHotKey
+        self.expandedAutoCloseSeconds = expandedAutoCloseSeconds
     }
 
     private enum CodingKeys: String, CodingKey {
         case pollIntervalSeconds
         case openTouchBarHotKey
+        case expandedAutoCloseSeconds
     }
 
     public init(from decoder: Decoder) throws {
@@ -22,6 +26,8 @@ public struct AgenticBarConfig: Codable, Equatable {
         pollIntervalSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .pollIntervalSeconds) ?? 1.0
         openTouchBarHotKey = try container.decodeIfPresent(String.self, forKey: .openTouchBarHotKey)
             ?? GlobalHotKey.default.canonicalString
+        expandedAutoCloseSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .expandedAutoCloseSeconds)
+            ?? SessionTiming.expandedAutoCloseDelay
     }
 
     /// v2 never replaces or reorders the real Control Strip. Older v1 config
@@ -31,7 +37,8 @@ public struct AgenticBarConfig: Codable, Equatable {
         let hotKey = GlobalHotKey.parse(trimmedHotKey)?.canonicalString ?? GlobalHotKey.default.canonicalString
         return AgenticBarConfig(
             pollIntervalSeconds: max(1.0, pollIntervalSeconds),
-            openTouchBarHotKey: hotKey
+            openTouchBarHotKey: hotKey,
+            expandedAutoCloseSeconds: min(60, max(3, expandedAutoCloseSeconds))
         )
     }
 }

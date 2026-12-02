@@ -2,6 +2,7 @@ import AppKit
 
 public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let configStore = ConfigStore()
+    private let completionStatsStore = CompletionStatsStore()
     private lazy var sources: [SessionSource] = [DevinTerminalSessionSource()]
     private lazy var touchBarController = TouchBarController()
     private var monitor: SessionMonitor?
@@ -18,6 +19,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isPaused = false
     private var permissionMessage: String?
     private var accessibilityTrusted = true
+    private var persistedCompletionEventCount = 0
 
     public override init() {
         super.init()
@@ -29,6 +31,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         fflush(stdout)
 
         config = configStore.load()
+        tracker = SessionTracker(completionEvents: completionStatsStore.load())
+        persistedCompletionEventCount = tracker.completionEventCount
         setUpTouchBarCallbacks()
         setUpMenuBarItem()
         _ = touchBarController.setEnabled(true)
@@ -117,6 +121,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private func handlePollUpdate(sessions: [AgentSession], errors: [String]) {
         accessibilityTrusted = KeySender.isTrusted()
         tracker.update(sessions)
+        if tracker.completionEventCount != persistedCompletionEventCount {
+            completionStatsStore.save(tracker.completionEvents)
+            persistedCompletionEventCount = tracker.completionEventCount
+        }
         permissionMessage = errors.first.map(Self.userFacingErrorMessage(for:))
         refreshTouchBar()
         updateMenuState()
@@ -130,13 +138,37 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = touchBarController.setEnabled(true)
 
         let selectedSession = tracker.focusedSession
-        let selectedApproval = selectedSession?.state == .waitingApproval ? selectedSession : nil
+        let selectedApproval = tracker.approvalSession
+        let stats = SessionStatsPlanner.summary(
+            sessions: tracker.sessions,
+            completions: tracker.completionEvents,
+            selectedSession: selectedSession,
+            now: Date()
+        )
         touchBarController.show(TouchBarController.Input(
             sessions: tracker.sessions,
             selectedSessionID: tracker.focusedSessionID,
             approvalSession: selectedApproval,
+            stats: stats,
+            status: expandedStatus(),
+            autoCloseSeconds: config.expandedAutoCloseSeconds,
+            completionEventCount: tracker.completionEventCount,
             reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         ))
+    }
+
+    private func expandedStatus() -> ExpandedContentStatus {
+        if let permissionMessage {
+            return .error(permissionMessage)
+        }
+        if !tracker.sessions.isEmpty {
+            return .sessions
+        }
+        let devinSource = sources.compactMap { $0 as? DevinTerminalSessionSource }.first
+        if devinSource?.lastScanHadInteractiveProcess == false {
+            return .devinNotFound
+        }
+        return .empty
     }
 
     private func setUpMenuBarItem() {
