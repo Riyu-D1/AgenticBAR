@@ -30,7 +30,7 @@ struct SessionStatsTests {
         #expect(TouchBarAppearancePlanner.statsText(summary: summary).contains("2 done today"))
     }
 
-    @Test func visibleDoneStateCountsWhenCompletionEventIsUnavailable() {
+    @Test func visibleIdleOrDoneStatesDoNotCountAsCompletions() {
         let now = Date(timeIntervalSince1970: 10_000)
         let summary = SessionStatsPlanner.summary(
             sessions: [session(id: "done", state: .done, elapsed: 30)],
@@ -39,7 +39,28 @@ struct SessionStatsTests {
             now: now
         )
 
-        #expect(summary.doneToday == 1)
+        // Only recorded process-exit or TUI-reported completions count.
+        #expect(summary.doneToday == 0)
+    }
+
+    @Test func statsTextLabelsWorkingTimeAndShowsStatusFacts() {
+        let summary = SessionStatsSummary(
+            running: 1,
+            waiting: 0,
+            doneToday: 1,
+            totalActiveSeconds: 11_520,
+            modelName: "SWE-2.1 Max",
+            permissionMode: "bypass",
+            contextTokensUsed: 174_000,
+            contextTokenLimit: 262_000,
+            contextUsagePercent: 66
+        )
+        let text = TouchBarAppearancePlanner.statsText(summary: summary)
+
+        #expect(text.contains("3h12m working"))
+        #expect(text.contains("SWE-2.1 Max"))
+        #expect(text.contains("bypass"))
+        #expect(text.contains("ctx 174k/262k 66%"))
     }
 
     private func session(id: String,

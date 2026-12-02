@@ -31,9 +31,14 @@ if let cpuIndex = arguments.firstIndex(of: "--cpu-probe"), cpuIndex + 2 < argume
         completionEventCount: 0,
         reduceMotion: false
     ))
-    if mode == "expanded" {
+    if mode == "expanded" || mode == "detail" {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             controller.expandExpandedBar()
+            if mode == "detail", let first = sessions.first {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    controller.drillIntoSessionForPreview(first.id)
+                }
+            }
         }
     }
     DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {

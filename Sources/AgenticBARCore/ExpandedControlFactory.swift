@@ -52,8 +52,13 @@ public final class SessionPillButton: NSButton {
         title = "  " + TouchBarAppearancePlanner.pillTitle(for: session, elapsedSeconds: displayElapsedSeconds)
         setAccessibilityLabel("\(session.taskName), \(TouchBarAppearancePlanner.longStateName(for: session.state))")
         dotView.layer?.backgroundColor = ExpandedControlFactory.stateColor(for: session.state).cgColor
-        let elapsed = max(0, displayElapsedSeconds ?? session.elapsedSeconds ?? 0)
-        progress = min(1, CGFloat(elapsed / 3_600))
+        // The thin indicator shows live context-window fill when Devin reports
+        // it. An elapsed/3600 fill saturated after an hour and conveyed nothing.
+        if let percent = session.contextUsagePercent {
+            progress = min(1, max(0, CGFloat(percent) / 100))
+        } else {
+            progress = 0
+        }
         layer?.borderWidth = isSelected ? 1 : 0
         layer?.borderColor = NSColor.white.withAlphaComponent(isSelected ? 0.32 : 0).cgColor
         layer?.cornerRadius = 5
@@ -85,7 +90,8 @@ public final class SessionDetailView: NSView {
                 approvalTarget: AnyObject?,
                 approvalAction: Selector?,
                 copyTarget: AnyObject? = nil,
-                copyAction: Selector? = nil) {
+                copyAction: Selector? = nil,
+                width: CGFloat = 640) {
         openButton = ExpandedControlFactory.makeTextButton(
             title: "Open Terminal",
             symbolName: "terminal",
@@ -99,32 +105,26 @@ public final class SessionDetailView: NSView {
             action: copyAction
         )
         copyButton.setAccessibilityLabel("Copy task name")
-        super.init(frame: NSRect(x: 0, y: 0, width: 900, height: 30))
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 30))
         wantsLayer = true
 
-        stateImageView.frame = NSRect(x: 0, y: 4, width: 19, height: 19)
         stateImageView.imageScaling = .scaleProportionallyDown
         addSubview(stateImageView)
 
         titleLabel.font = NSFont.systemFont(ofSize: 12.2, weight: .semibold)
         titleLabel.lineBreakMode = .byTruncatingMiddle
         titleLabel.maximumNumberOfLines = 1
-        titleLabel.frame = NSRect(x: 25, y: 13, width: 360, height: 15)
         addSubview(titleLabel)
 
         subtitleLabel.font = NSFont.systemFont(ofSize: 10.2, weight: .regular)
         subtitleLabel.textColor = .secondaryLabelColor
         subtitleLabel.lineBreakMode = .byTruncatingTail
         subtitleLabel.maximumNumberOfLines = 1
-        subtitleLabel.frame = NSRect(x: 25, y: 1, width: 430, height: 13)
         addSubview(subtitleLabel)
 
-        openButton.frame = NSRect(x: 458, y: 2, width: 118, height: 26)
         addSubview(openButton)
-        copyButton.frame = NSRect(x: 582, y: 2, width: 34, height: 26)
         addSubview(copyButton)
 
-        var x: CGFloat = 624
         if showsApproval {
             for action in [ApprovalAction.allowOnce, .alwaysAllow, .reject] {
                 let button = ExpandedControlFactory.makeApprovalButton(
@@ -132,13 +132,36 @@ public final class SessionDetailView: NSView {
                     target: approvalTarget,
                     action: approvalAction
                 )
-                button.frame = NSRect(x: x, y: 2, width: action == .alwaysAllow ? 82 : 74, height: 26)
                 addSubview(button)
                 approvalButtons.append(button)
-                x += (action == .alwaysAllow ? 82 : 74) + 6
             }
         }
         update(session: session, displayElapsedSeconds: displayElapsedSeconds)
+    }
+
+    /// Right-aligns the action buttons and gives the text whatever width
+    /// remains, so the view fits the planner-provided width exactly instead
+    /// of relying on fixed positions that push stats off the bar.
+    public override func layout() {
+        super.layout()
+        stateImageView.frame = NSRect(x: 0, y: 4, width: 19, height: 19)
+
+        var rightEdge = bounds.width
+        for button in approvalButtons.reversed() {
+            let width: CGFloat = button.title == "Always" ? 82 : 74
+            rightEdge -= width
+            button.frame = NSRect(x: rightEdge, y: 2, width: width, height: 26)
+            rightEdge -= 6
+        }
+        rightEdge -= 34
+        copyButton.frame = NSRect(x: rightEdge, y: 2, width: 34, height: 26)
+        rightEdge -= 6 + 112
+        openButton.frame = NSRect(x: rightEdge, y: 2, width: 112, height: 26)
+        rightEdge -= 8
+
+        let textWidth = max(80, rightEdge - 25)
+        titleLabel.frame = NSRect(x: 25, y: 13, width: textWidth, height: 15)
+        subtitleLabel.frame = NSRect(x: 25, y: 1, width: textWidth, height: 13)
     }
 
     required init?(coder: NSCoder) {

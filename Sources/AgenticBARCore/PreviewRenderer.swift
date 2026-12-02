@@ -85,8 +85,11 @@ public struct PreviewRenderer {
 
         switch kind {
         case .list(let sessions, let stats):
+            let statsText = TouchBarAppearancePlanner.statsText(summary: stats)
+            let measured = ExpandedTouchBarController.measureStatsTextWidth(statsText)
+            let layout = TouchBarLayoutPlanner.listLayout(measuredStatsTextWidth: measured)
             var x: CGFloat = 56
-            let width = min(620, max(180, CGFloat(sessions.count) * 176))
+            let width = min(layout.scrubberWidth, max(180, CGFloat(sessions.count) * 176))
             let buttonWidth = (width - CGFloat(max(0, sessions.count - 1)) * 6) / CGFloat(max(1, sessions.count))
             for session in sessions {
                 let button = ExpandedControlFactory.makeSessionButton(
@@ -100,13 +103,14 @@ public struct PreviewRenderer {
                 scene.addSubview(button)
                 x += buttonWidth + 6
             }
-            let statsLabel = ExpandedControlFactory.makeStatsLabel(
-                text: TouchBarAppearancePlanner.statsText(summary: stats)
-            )
-            statsLabel.frame = NSRect(x: 706, y: 6, width: 365, height: 18)
+            let statsLabel = ExpandedControlFactory.makeStatsLabel(text: statsText)
+            statsLabel.frame = NSRect(x: 1085 - layout.statsWidth - 8, y: 6, width: layout.statsWidth, height: 18)
             scene.addSubview(statsLabel)
 
         case .detail(let session, let showsApproval):
+            let statsText = TouchBarAppearancePlanner.statsText(summary: PreviewFixtures.stats(for: [session]), compact: true)
+            let measured = ExpandedTouchBarController.measureStatsTextWidth(statsText)
+            let layout = TouchBarLayoutPlanner.detailLayout(measuredStatsTextWidth: measured)
             let detail = SessionDetailView(
                 session: session,
                 displayElapsedSeconds: session.elapsedSeconds,
@@ -114,10 +118,16 @@ public struct PreviewRenderer {
                 openTarget: nil,
                 openAction: nil,
                 approvalTarget: nil,
-                approvalAction: nil
+                approvalAction: nil,
+                width: layout.detailWidth
             )
-            detail.frame = NSRect(x: 56, y: 1, width: 850, height: 28)
+            detail.frame = NSRect(x: 56, y: 1, width: layout.detailWidth, height: 28)
             scene.addSubview(detail)
+            detail.needsLayout = true
+            detail.layoutSubtreeIfNeeded()
+            let statsLabel = ExpandedControlFactory.makeStatsLabel(text: statsText)
+            statsLabel.frame = NSRect(x: 1085 - layout.statsWidth - 8, y: 6, width: layout.statsWidth, height: 18)
+            scene.addSubview(statsLabel)
 
         case .message(let status):
             let label = ExpandedControlFactory.makeMessageLabel(text: status.message)
@@ -259,7 +269,13 @@ public enum PreviewFixtures {
             windowID: window,
             tty: nil,
             elapsedSeconds: elapsedSeconds,
-            modelName: modelName,
+            timeSource: .workingClock,
+            processKey: "fixture-\(id)",
+            modelName: modelName == "swe-2.1-max" ? "SWE-2.1 Max" : modelName,
+            permissionMode: "bypass",
+            contextTokensUsed: 174_000,
+            contextTokenLimit: 262_000,
+            contextUsagePercent: 66,
             lastActivity: activity
         )
     }

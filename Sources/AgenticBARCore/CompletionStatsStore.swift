@@ -22,12 +22,24 @@ public final class CompletionStatsStore {
             return []
         }
         let startOfToday = calendar.startOfDay(for: now)
-        return events.filter { $0.finishedAt >= startOfToday }
+        // Migration: builds before truthful completion detection recorded an
+        // event every time one session returned to its prompt. One opaque id
+        // can represent at most one completion per day, so collapse duplicates
+        // instead of surfacing the poisoned count.
+        var seen = Set<String>()
+        return events
+            .filter { $0.finishedAt >= startOfToday }
+            .sorted { $0.finishedAt < $1.finishedAt }
+            .filter { seen.insert($0.sessionID).inserted }
     }
 
     public func save(_ events: [SessionCompletion], now: Date = Date(), calendar: Calendar = .current) {
         let startOfToday = calendar.startOfDay(for: now)
-        let today = events.filter { $0.finishedAt >= startOfToday }
+        var seen = Set<String>()
+        let today = events
+            .filter { $0.finishedAt >= startOfToday }
+            .sorted { $0.finishedAt < $1.finishedAt }
+            .filter { seen.insert($0.sessionID).inserted }
         do {
             try FileManager.default.createDirectory(
                 at: fileURL.deletingLastPathComponent(),

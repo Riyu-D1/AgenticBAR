@@ -89,8 +89,11 @@ struct TouchBarAppearanceTests {
         )
         #expect(stats.contains("2 running"))
         #expect(stats.contains("1 waiting"))
-        #expect(stats.contains("1 done today"))
-        #expect(stats.contains("active"))
+        // A visible idle/done state is not a completion; only recorded
+        // process-exit or TUI-reported events count toward done today.
+        #expect(stats.contains("0 done today"))
+        #expect(stats.contains("working"))
+        #expect(!stats.contains("active"))
         #expect(stats.contains("swe-2.1-max"))
 
         let quietStats = TouchBarAppearancePlanner.statsText(

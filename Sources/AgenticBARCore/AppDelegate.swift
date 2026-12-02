@@ -3,10 +3,14 @@ import AppKit
 public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let configStore = ConfigStore()
     private let completionStatsStore = CompletionStatsStore()
+    private let workingTimeStore = WorkingTimeStore()
     private lazy var sources: [SessionSource] = [DevinTerminalSessionSource()]
     private lazy var touchBarController = TouchBarController()
     private var monitor: SessionMonitor?
     private var tracker = SessionTracker()
+    private var runtimeTracker = SessionRuntimeTracker()
+    private var lastSavedClockValues: [String: TimeInterval] = [:]
+    private var lastStatsLogFingerprint = ""
     private var config = AgenticBarConfig.default.normalized()
 
     private var statusItem: NSStatusItem?
@@ -33,8 +37,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         fflush(stdout)
 
         config = configStore.load()
-        tracker = SessionTracker(completionEvents: completionStatsStore.load())
+        let storedCompletions = completionStatsStore.load()
+        tracker = SessionTracker(completionEvents: storedCompletions)
         persistedCompletionEventCount = tracker.completionEventCount
+        lastSavedClockValues = workingTimeStore.load()
+        runtimeTracker = SessionRuntimeTracker(
+            savedClocks: lastSavedClockValues,
+            completedProcessKeys: Set(storedCompletions.map(\.sessionID))
+        )
         setUpTouchBarCallbacks()
         setUpMenuBarItem()
         _ = touchBarController.setEnabled(true)
@@ -54,6 +64,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        workingTimeStore.save(lastSavedClockValues)
         monitor?.stop()
         trayPersistenceController?.stop()
         hotKeyController?.stop()
@@ -122,7 +133,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func handlePollUpdate(sessions: [AgentSession], errors: [String]) {
         accessibilityTrusted = KeySender.isTrusted()
-        tracker.update(sessions)
+        let now = Date()
+        let devinSource = sources.compactMap { $0 as? DevinTerminalSessionSource }.first
+        let runtimeUpdate = runtimeTracker.update(
+            sessions: sessions,
+            liveProcessKeys: devinSource?.lastInteractiveProcessKeys,
+            now: now
+        )
+        for completion in runtimeUpdate.newCompletions {
+            tracker.recordCompletion(completion)
+        }
+        persistWorkingClocksIfNeeded(runtimeUpdate.clockValues)
+        tracker.update(runtimeUpdate.sessions, now: now)
         if tracker.completionEventCount != persistedCompletionEventCount {
             completionStatsStore.save(tracker.completionEvents)
             persistedCompletionEventCount = tracker.completionEventCount
@@ -130,6 +152,47 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         permissionMessage = errors.first.map(Self.userFacingErrorMessage(for:))
         refreshTouchBar()
         updateMenuState()
+    }
+
+    /// Writes active-time clocks at most once they have meaningfully changed.
+    /// The file contains only opaque pid+tty keys and second counts.
+    private func persistWorkingClocksIfNeeded(_ values: [String: TimeInterval]) {
+        guard values.keys != lastSavedClockValues.keys || values.contains(where: { key, value in
+            abs((lastSavedClockValues[key] ?? 0) - value) >= 10
+        }) else { return }
+        lastSavedClockValues = values
+        workingTimeStore.save(values)
+    }
+
+    /// One log line per stats change, with counts, time source vocabulary and
+    /// context numbers only — never task names or terminal-buffer text.
+    private func logStatsIfChanged(stats: SessionStatsSummary, sessions: [AgentSession]) {
+        let sources = Set(sessions.map(\.timeSource.rawValue)).sorted().joined(separator: ",")
+        // Whole minutes in the fingerprint: the working clock ticks every
+        // second, and "once per change" must not mean a log line per poll.
+        let activeSecondsInt = Int(stats.totalActiveSeconds.rounded(.down))
+        let activeMinutesInt = activeSecondsInt / 60
+        let numericParts = [
+            stats.running, stats.waiting, stats.doneToday, activeMinutesInt,
+            stats.contextTokensUsed ?? -1, stats.contextTokenLimit ?? -1, stats.contextUsagePercent ?? -1
+        ].map(String.init).joined(separator: "|")
+        let modelPart = stats.modelName ?? ""
+        let modePart = stats.permissionMode ?? ""
+        let fingerprint = numericParts + "|" + sources + "|" + modelPart + "|" + modePart
+        guard fingerprint != lastStatsLogFingerprint else { return }
+        lastStatsLogFingerprint = fingerprint
+
+        var context = "unknown"
+        if let used = stats.contextTokensUsed,
+           let limit = stats.contextTokenLimit,
+           let percent = stats.contextUsagePercent {
+            context = "\(used)/\(limit) tokens \(percent)%"
+        }
+        let logModel = stats.modelName ?? "unknown"
+        let logMode = stats.permissionMode ?? "unknown"
+        AgenticBarLog.stats.info(
+            "stats running=\(stats.running) waiting=\(stats.waiting) done=\(stats.doneToday) activeSeconds=\(activeSecondsInt) timeSource=\(sources, privacy: .public) context=\(context, privacy: .public) model=\(logModel, privacy: .public) mode=\(logMode, privacy: .public)"
+        )
     }
 
     private func refreshTouchBar() {
@@ -147,6 +210,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             selectedSession: selectedSession,
             now: Date()
         )
+        logStatsIfChanged(stats: stats, sessions: tracker.sessions)
         touchBarController.show(TouchBarController.Input(
             sessions: tracker.sessions,
             selectedSessionID: tracker.focusedSessionID,

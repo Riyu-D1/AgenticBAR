@@ -158,15 +158,17 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
         refreshDynamicControls()
     }
 
-    private func itemIdentifiers() -> [NSTouchBarItem.Identifier] {
+    func itemIdentifiers() -> [NSTouchBarItem.Identifier] {
         if input.status != .sessions {
-            return [.message, .flexibleSpace]
+            return [.message]
         }
+        // Note: flexibleSpace does not distribute inside a system-modal
+        // Touch Bar, so widths are computed exactly by TouchBarLayoutPlanner.
         switch machine.page {
         case .list:
-            return [.sessionList, .flexibleSpace, .stats]
+            return [.sessionList, .stats]
         case .detail:
-            return [.navigation, .detail, .flexibleSpace]
+            return [.navigation, .detail, .stats]
         }
     }
 
@@ -242,21 +244,19 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
         }
     }
 
+    /// Sessions carry truthful active-time values computed by the runtime
+    /// tracker at poll time. The bar must not add locally ticked wall-clock
+    /// time on top of them, so these are passed through unchanged.
     private func displayElapsed(for session: AgentSession) -> TimeInterval? {
-        guard let elapsed = session.elapsedSeconds else { return nil }
-        return elapsed + max(0, Date().timeIntervalSince(inputReceivedAt))
+        session.elapsedSeconds
     }
 
     private func displayedStats() -> SessionStatsSummary {
-        let tickingSessions = input.sessions.filter { $0.elapsedSeconds != nil }.count
-        let additional = tickingSessions == 0 ? 0 : Date().timeIntervalSince(inputReceivedAt) * TimeInterval(tickingSessions)
-        return SessionStatsSummary(
-            running: input.stats.running,
-            waiting: input.stats.waiting,
-            doneToday: input.stats.doneToday,
-            totalActiveSeconds: input.stats.totalActiveSeconds + max(0, additional),
-            modelName: input.stats.modelName
-        )
+        input.stats
+    }
+
+    private func currentStatsText() -> String {
+        TouchBarAppearancePlanner.statsText(summary: displayedStats(), compact: machine.page != .list)
     }
 
     private func refreshDynamicControls() {
@@ -265,7 +265,7 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
             selectedSessionID: input.selectedSessionID
         )
         sessionScrubberController.refreshVisibleItems()
-        statsLabel?.stringValue = TouchBarAppearancePlanner.statsText(summary: displayedStats())
+        statsLabel?.stringValue = currentStatsText()
         if case .detail(let sessionID) = machine.page,
            let session = input.sessions.first(where: { $0.id == sessionID }) {
             detailView?.update(session: session, displayElapsedSeconds: displayElapsed(for: session))
@@ -301,17 +301,23 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
                 sessions: input.sessions,
                 selectedSessionID: input.selectedSessionID
             )
-            scrubber.widthAnchor.constraint(equalToConstant: 500).isActive = true
+            let statsText = currentStatsText()
+            let layout = TouchBarLayoutPlanner.listLayout(measuredStatsTextWidth: Self.measureStatsTextWidth(statsText))
+            scrubber.widthAnchor.constraint(equalToConstant: layout.scrubberWidth).isActive = true
             scrubber.heightAnchor.constraint(equalToConstant: 30).isActive = true
             return customItem(identifier, view: scrubber)
 
         case .stats:
-            let label = ExpandedControlFactory.makeStatsLabel(
-                text: TouchBarAppearancePlanner.statsText(summary: displayedStats())
-            )
-            label.widthAnchor.constraint(equalToConstant: 395).isActive = true
+            let text = currentStatsText()
+            let label = ExpandedControlFactory.makeStatsLabel(text: text)
+            let statsWidth = TouchBarLayoutPlanner.statsWidth(measuredTextWidth: Self.measureStatsTextWidth(text))
+            label.widthAnchor.constraint(equalToConstant: statsWidth).isActive = true
             statsLabel = label
-            return customItem(identifier, view: label)
+            let item = customItem(identifier, view: label)
+            // Stats must survive width pressure: NSTouchBar drops the lowest
+            // priority item first, and this information is the point of the bar.
+            item.visibilityPriority = .high
+            return item
 
         case .detail:
             guard case .detail(let sessionID) = machine.page,
@@ -325,9 +331,14 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
                 approvalTarget: self,
                 approvalAction: #selector(approvalButtonTapped(_:)),
                 copyTarget: self,
-                copyAction: #selector(copyTaskTapped)
+                copyAction: #selector(copyTaskTapped),
+                width: TouchBarLayoutPlanner.detailLayout(
+                    measuredStatsTextWidth: Self.measureStatsTextWidth(currentStatsText())
+                ).detailWidth
             )
-            view.widthAnchor.constraint(equalToConstant: 900).isActive = true
+            let statsText = currentStatsText()
+            let layout = TouchBarLayoutPlanner.detailLayout(measuredStatsTextWidth: Self.measureStatsTextWidth(statsText))
+            view.widthAnchor.constraint(equalToConstant: layout.detailWidth).isActive = true
             view.heightAnchor.constraint(equalToConstant: 30).isActive = true
             detailView = view
             return customItem(identifier, view: view)
@@ -341,6 +352,12 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
         default:
             return nil
         }
+    }
+
+    static func measureStatsTextWidth(_ text: String) -> CGFloat {
+        (text as NSString).size(withAttributes: [
+            .font: NSFont.systemFont(ofSize: 10.8, weight: .medium)
+        ]).width
     }
 
     private func customItem(_ identifier: NSTouchBarItem.Identifier, view: NSView) -> NSCustomTouchBarItem {
@@ -364,7 +381,7 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
         collapse()
     }
 
-    private func drillIntoSession(_ sessionID: String) {
+    func drillIntoSession(_ sessionID: String) {
         guard input.sessions.contains(where: { $0.id == sessionID }) else { return }
         machine.drillIntoSession(sessionID, now: Date())
         presentExpandedBar()

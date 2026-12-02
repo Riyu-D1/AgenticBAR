@@ -76,15 +76,34 @@ public enum TouchBarAppearancePlanner {
         return statsText(summary: summary)
     }
 
-    public static func statsText(summary: SessionStatsSummary) -> String {
+    public static func statsText(summary: SessionStatsSummary, compact: Bool = false) -> String {
+        if compact {
+            // The detail page already shows model, mode and context in its
+            // subtitle. The compact cluster keeps counts and truthful working
+            // time so the item always fits beside the detail controls.
+            return [
+                "\(summary.running) running",
+                "\(summary.waiting) waiting",
+                "\(summary.doneToday) done today",
+                "\(compactElapsed(summary.totalActiveSeconds)) working"
+            ].joined(separator: " · ")
+        }
         var parts = [
             "\(summary.running) running",
             "\(summary.waiting) waiting",
             "\(summary.doneToday) done today",
-            "\(compactElapsed(summary.totalActiveSeconds)) active"
+            "\(compactElapsed(summary.totalActiveSeconds)) working"
         ]
         if let modelName = summary.modelName, !modelName.isEmpty {
             parts.append(modelName)
+        }
+        if let mode = summary.permissionMode, !mode.isEmpty {
+            parts.append(mode)
+        }
+        if let used = summary.contextTokensUsed,
+           let limit = summary.contextTokenLimit,
+           let percent = summary.contextUsagePercent {
+            parts.append("ctx \(compactTokenCount(used))/\(compactTokenCount(limit)) \(percent)%")
         }
         return parts.joined(separator: " · ")
     }
@@ -107,7 +126,25 @@ public enum TouchBarAppearancePlanner {
         if let modelName = session.modelName, !modelName.isEmpty {
             parts.append(modelName)
         }
+        if let mode = session.permissionMode, !mode.isEmpty {
+            parts.append(mode)
+        }
+        if let used = session.contextTokensUsed,
+           let limit = session.contextTokenLimit,
+           let percent = session.contextUsagePercent {
+            parts.append("ctx \(compactTokenCount(used))/\(compactTokenCount(limit)) \(percent)%")
+        }
         return parts.joined(separator: " · ")
+    }
+
+    public static func compactTokenCount(_ tokens: Int) -> String {
+        if tokens >= 1_000_000 {
+            return String(format: "%.1fM", Double(tokens) / 1_000_000)
+        }
+        if tokens >= 1_000 {
+            return "\(tokens / 1_000)k"
+        }
+        return "\(tokens)"
     }
 
     public static func longStateName(for state: SessionState) -> String {

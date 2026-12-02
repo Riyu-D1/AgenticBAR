@@ -7,7 +7,6 @@ public struct SessionTracker {
     public private(set) var focusedSessionID: String?
     public private(set) var completionEvents: [SessionCompletion] = []
     public private(set) var completionEventCount = 0
-    private var completionStartedAt: [String: Date] = [:]
 
     public init(completionEvents: [SessionCompletion] = []) {
         self.completionEvents = completionEvents
@@ -25,31 +24,10 @@ public struct SessionTracker {
             return lhs.windowID < rhs.windowID
         }
 
-        // Devin's terminal buffer does not expose a separate persistent done
-        // state. Preserve a brief completion state when a session transitions
-        // from working back to its idle prompt, then let it settle to idle.
-        for index in sortedSessions.indices {
-            let session = sortedSessions[index]
-            switch session.state {
-            case .idle:
-                if previousStates[session.id] == .working {
-                    completionStartedAt[session.id] = now
-                    completionEvents.append(SessionCompletion(sessionID: session.id, finishedAt: now))
-                    completionEventCount += 1
-                }
-                if let started = completionStartedAt[session.id],
-                   now.timeIntervalSince(started) <= SessionTiming.doneStateDuration {
-                    sortedSessions[index] = session.replacingState(.done)
-                } else {
-                    completionStartedAt.removeValue(forKey: session.id)
-                }
-            case .done, .working, .waitingApproval, .error:
-                completionStartedAt.removeValue(forKey: session.id)
-            }
-        }
-
-        let liveIDs = Set(sortedSessions.map(\.id))
-        completionStartedAt = completionStartedAt.filter { liveIDs.contains($0.key) }
+        // Returning to the prompt in a live process is not a completion.
+        // Completions are recorded only by SessionRuntimeTracker when a
+        // process that worked exits, or the TUI itself reports a finished run.
+        _ = previousStates
         let startOfToday = Calendar.current.startOfDay(for: now)
         completionEvents = completionEvents.filter { $0.finishedAt >= startOfToday }
         sessions = sortedSessions
@@ -58,6 +36,14 @@ public struct SessionTracker {
             return
         }
         focusedSessionID = preferredFocus?.id
+    }
+
+    /// Records a completion once per opaque process key. The same pid can
+    /// never be counted twice in a day, no matter how often it goes idle.
+    public mutating func recordCompletion(_ completion: SessionCompletion) {
+        guard !completionEvents.contains(where: { $0.sessionID == completion.sessionID }) else { return }
+        completionEvents.append(completion)
+        completionEventCount += 1
     }
 
     public mutating func tap(sessionID: String) {

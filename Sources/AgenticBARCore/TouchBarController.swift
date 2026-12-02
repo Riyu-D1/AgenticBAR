@@ -100,6 +100,12 @@ public final class TouchBarController {
         trayController.installedButtonForTesting
     }
 
+    /// Dev-only preview support: the `--cpu-probe detail` mode drills into
+    /// the first fixture session so detail-page hardware captures are real.
+    public func drillIntoSessionForPreview(_ sessionID: String) {
+        expandedController.drillIntoSession(sessionID)
+    }
+
     internal var expandedControllerForTesting: ExpandedTouchBarController {
         expandedController
     }

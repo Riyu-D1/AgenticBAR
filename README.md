@@ -16,11 +16,11 @@ Control Strip, collapsed (only the last item is AgenticBAR)
 … brightness · volume · mute · Siri · ⬡
 
 Expanded while Devin is working
-[x] [● Build release · 30m] [● Review API patch · 8m]   1 running · 0 waiting · 1 done today · 38m active · swe-2.1-max
+[x] [● Build release · 30m] [● Review API patch · 8m]   1 running · 0 waiting · 1 done today · 38m working · SWE-2.1 Max · bypass · ctx 174k/262k 66%
 
 Session detail
 [‹] Stabilize the migration test suite
-    Waiting for approval · 12m · Waiting to run migration tests · swe-2.1-max   [Open Terminal] [Allow] [Always] [Reject]
+    Waiting for approval · 12m · Waiting to run migration tests · SWE-2.1 Max · bypass · ctx 174k/262k 66%   [Open Terminal] [Allow] [Always] [Reject]   1 running · 0 waiting · 1 done today · 38m working
 ```
 
 AgenticBAR never redraws brightness, volume, mute, Siri, or any other system
@@ -56,16 +56,19 @@ it, a soft haptic. macOS Reduce Motion turns the movement off.
 The list is a native `NSScrubber` with momentum, overflow indicators, rounded
 selection, and animated insertion/removal. Each item uses SF Symbols with
 hierarchical colour (blue working, amber waiting, green done, red error),
-rounded numeric elapsed time, and a middle-truncated task name. The compact
-stats cluster on the right shows running, waiting, done today, total active
-time, and the model when Devin reports one.
+rounded numeric elapsed time, and a middle-truncated task name. The stats
+cluster shows running, waiting, done today, total working time, the live model
+and permission mode, and context-window usage — all parsed from Devin's own
+status line. It sizes to its content at high visibility priority so it stays
+visible on both the list and the detail page.
 
 ### Expanded: session detail
 
 ![Session detail Touch Bar](docs/images/expanded-detail.png)
 
 Tapping a session pill drills into detail. The detail view shows the task,
-state, elapsed time, latest visible action or step, and model. **Open
+state, working time, latest visible action or step, model, permission mode,
+and context usage. **Open
 Terminal** raises the correct Terminal window; Allow, Always, and Reject
 appear when that session is waiting, alongside a copy-task control. Long-press
 a session scrubber item to open the same quick-action detail surface. The
@@ -155,7 +158,9 @@ endorsed by Cognition.
 - **Count badge** — shown when multiple Devin sessions are running.
 - **Native session scrubber** — momentum, selection, animated insertion/removal, SF Symbol state, elapsed time, and long-press quick actions.
 - **Session detail navigation** — tap a pill for task/state/elapsed/latest step/model, then use back, Escape, close, or the tray pill.
-- **Live stats** — running, waiting, persistent done-today count, total active time, plus the model when reported.
+- **Truthful working time** — a per-process clock keyed by pid+tty that advances only while Devin is working or waiting, seeded from Devin's own turn timer when visible, paused at the prompt, and persisted across relaunches in `~/.agenticbar` (opaque ids and times only). Never `ps` process age.
+- **Truthful completions** — done-today counts a process only when it exits after working or the TUI reports a finished run, never when a live session returns to its prompt, and never the same pid twice.
+- **Live stats** — running, waiting, persistent done-today count, total working time, plus the live model, permission mode, and context usage parsed from Devin's status line (argv `--model` is only a fallback).
 - **Correct-window activation** — Open Terminal raises the matching Terminal window and tab.
 - **Explicit approvals only** — Allow sends `1`, Always sends `4`, and Reject sends Escape. AgenticBAR never auto-approves.
 - **Auto-collapsing modal** — configurable idle close, paused while approval is waiting.

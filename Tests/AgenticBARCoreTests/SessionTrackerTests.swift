@@ -73,7 +73,7 @@ struct SessionTrackerTests {
     }
 
 
-    @Test func workingToIdleBecomesDoneBrieflyThenSettles() {
+    @Test func workingToIdleInLiveProcessIsIdleAndNotCompletion() {
         var tracker = SessionTracker()
         let start = Date(timeIntervalSince1970: 100)
         tracker.update([session(id: "one", windowID: 1, state: .working)], now: start)
@@ -81,17 +81,24 @@ struct SessionTrackerTests {
             session(id: "one", windowID: 1, state: .idle, elapsedSeconds: 754, modelName: "swe-2.1-max")
         ], now: start.addingTimeInterval(1))
 
-        #expect(tracker.sessions.first?.state == .done)
-        #expect(tracker.completionEventCount == 1)
-        #expect(tracker.completionEvents.first?.sessionID == "one")
+        // Returning to the prompt is not a finished run. The session must
+        // settle to idle immediately and no completion may be recorded.
+        #expect(tracker.sessions.first?.state == .idle)
+        #expect(tracker.completionEventCount == 0)
+        #expect(tracker.completionEvents.isEmpty)
         #expect(tracker.sessions.first?.elapsedSeconds == 754)
         #expect(tracker.sessions.first?.modelName == "swe-2.1-max")
+    }
 
-        tracker.update(
-            [session(id: "one", windowID: 1, state: .idle)],
-            now: start.addingTimeInterval(1 + SessionTiming.doneStateDuration + 0.1)
-        )
-        #expect(tracker.sessions.first?.state == .idle)
+    @Test func recordCompletionCountsEachOpaqueProcessKeyOnce() {
+        var tracker = SessionTracker()
+        let now = Date(timeIntervalSince1970: 300)
+        tracker.recordCompletion(SessionCompletion(sessionID: "pid4013@ttys003", finishedAt: now))
+        tracker.recordCompletion(SessionCompletion(sessionID: "pid4013@ttys003", finishedAt: now.addingTimeInterval(60)))
+        tracker.recordCompletion(SessionCompletion(sessionID: "pid5200@ttys004", finishedAt: now))
+
+        #expect(tracker.completionEventCount == 2)
+        #expect(tracker.completionEvents.map(\.sessionID) == ["pid4013@ttys003", "pid5200@ttys004"])
     }
 
     @Test func waitingApprovalToIdleDoesNotCountAsDone() {
