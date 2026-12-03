@@ -52,6 +52,28 @@ struct ExpandedTouchBarStatsTests {
         #expect(TouchBarLayoutPlanner.fitsDetailLayout(measuredStatsTextWidth: compactMeasured))
     }
 
+    @Test @MainActor func rowSelectionDrillsIntoCorrectDetailAndBackReturnsToList() {
+        let sessions = [
+            fixtureSession(id: "zero", windowID: 10),
+            fixtureSession(id: "middle", windowID: 11),
+            fixtureSession(id: "last", windowID: 12)
+        ]
+        let controller = ExpandedTouchBarController()
+        controller.update(input(sessions: sessions, selectedID: "zero"))
+        controller.expand()
+        defer { controller.collapse() }
+
+        for session in sessions {
+            controller.sessionScrubberController.scrubber(
+                controller.sessionScrubberController.scrubber,
+                didSelectItemAt: sessions.firstIndex(of: session) ?? 0
+            )
+            #expect(controller.currentPage == .detail(sessionID: session.id))
+            controller.handleNavigation()
+            #expect(controller.currentPage == .list)
+        }
+    }
+
     private func input(sessions: [AgentSession], selectedID: String?) -> ExpandedTouchBarInput {
         ExpandedTouchBarInput(
             sessions: sessions,

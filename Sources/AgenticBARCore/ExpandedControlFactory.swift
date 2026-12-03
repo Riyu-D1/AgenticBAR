@@ -1,85 +1,22 @@
 import AppKit
 import QuartzCore
 
-private final class PassthroughView: NSView {
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-}
-
-public final class SessionPillButton: NSButton {
-    public let sessionID: String
-    private let dotView = PassthroughView()
-    private let progressTrackView = PassthroughView()
-    private let progressView = PassthroughView()
-    private var progress: CGFloat = 0
-
-    public init(session: AgentSession,
-                displayElapsedSeconds: TimeInterval?,
-                isSelected: Bool,
-                target: AnyObject?,
-                action: Selector?) {
-        sessionID = session.id
-        super.init(frame: NSRect(x: 0, y: 0, width: 180, height: 24))
-        title = ""
-        self.target = target
-        self.action = action
-        bezelStyle = .rounded
-        isBordered = true
-        wantsLayer = true
-        font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
-        if let cell = cell as? NSButtonCell {
-            cell.lineBreakMode = .byTruncatingMiddle
-        }
-
-        progressTrackView.wantsLayer = true
-        progressView.wantsLayer = true
-        dotView.wantsLayer = true
-        progressTrackView.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.10).cgColor
-        progressView.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.30).cgColor
-        dotView.layer?.cornerRadius = 3
-        addSubview(progressTrackView)
-        addSubview(progressView)
-        addSubview(dotView)
-        update(session: session, displayElapsedSeconds: displayElapsedSeconds, isSelected: isSelected)
+private func measuredTouchBarButtonWidth(_ button: NSButton, minimum: CGFloat) -> CGFloat {
+    // fittingSize gives icon-only buttons a very large empty bezel. They still
+    // get a deliberate 44 pt minimum hit target, but do not steal text width
+    // from the detail subtitle in approval states.
+    if button.title.isEmpty {
+        return ceil(max(44, minimum, button.intrinsicContentSize.width + 8))
     }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    public func update(session: AgentSession,
-                       displayElapsedSeconds: TimeInterval?,
-                       isSelected: Bool) {
-        title = "  " + TouchBarAppearancePlanner.pillTitle(for: session, elapsedSeconds: displayElapsedSeconds)
-        setAccessibilityLabel("\(session.taskName), \(TouchBarAppearancePlanner.longStateName(for: session.state))")
-        dotView.layer?.backgroundColor = ExpandedControlFactory.stateColor(for: session.state).cgColor
-        // The thin indicator shows live context-window fill when Devin reports
-        // it. An elapsed/3600 fill saturated after an hour and conveyed nothing.
-        if let percent = session.contextUsagePercent {
-            progress = min(1, max(0, CGFloat(percent) / 100))
-        } else {
-            progress = 0
-        }
-        layer?.borderWidth = isSelected ? 1 : 0
-        layer?.borderColor = NSColor.white.withAlphaComponent(isSelected ? 0.32 : 0).cgColor
-        layer?.cornerRadius = 5
-        needsLayout = true
-    }
-
-    public override func layout() {
-        super.layout()
-        let height = bounds.height
-        dotView.frame = NSRect(x: 8, y: height / 2 - 3, width: 6, height: 6)
-        progressTrackView.frame = NSRect(x: 5, y: 2, width: max(0, bounds.width - 10), height: 1.5)
-        progressView.frame = NSRect(x: 5, y: 2, width: max(0, bounds.width - 10) * progress, height: 1.5)
-    }
+    return ceil(max(minimum, button.intrinsicContentSize.width, button.fittingSize.width))
 }
 
 public final class SessionDetailView: NSView {
-    private let stateImageView = NSImageView()
-    private let titleLabel = NSTextField(labelWithString: "")
-    private let subtitleLabel = NSTextField(labelWithString: "")
-    private let openButton: NSButton
-    private let copyButton: NSButton
+    let stateImageView = NSImageView()
+    let titleLabel = NSTextField(labelWithString: "")
+    let subtitleLabel = NSTextField(labelWithString: "")
+    let openButton: NSButton
+    let copyButton: NSButton
     private var approvalButtons: [NSButton] = []
 
     public init(session: AgentSession,
@@ -111,12 +48,12 @@ public final class SessionDetailView: NSView {
         stateImageView.imageScaling = .scaleProportionallyDown
         addSubview(stateImageView)
 
-        titleLabel.font = NSFont.systemFont(ofSize: 12.2, weight: .semibold)
+        titleLabel.font = NSFont.systemFont(ofSize: 11.6, weight: .semibold)
         titleLabel.lineBreakMode = .byTruncatingMiddle
         titleLabel.maximumNumberOfLines = 1
         addSubview(titleLabel)
 
-        subtitleLabel.font = NSFont.systemFont(ofSize: 10.2, weight: .regular)
+        subtitleLabel.font = NSFont.systemFont(ofSize: 9.6, weight: .regular)
         subtitleLabel.textColor = .secondaryLabelColor
         subtitleLabel.lineBreakMode = .byTruncatingTail
         subtitleLabel.maximumNumberOfLines = 1
@@ -139,29 +76,55 @@ public final class SessionDetailView: NSView {
         update(session: session, displayElapsedSeconds: displayElapsedSeconds)
     }
 
-    /// Right-aligns the action buttons and gives the text whatever width
-    /// remains, so the view fits the planner-provided width exactly instead
-    /// of relying on fixed positions that push stats off the bar.
+    /// Right-aligns measured action buttons and gives the text exactly the
+    /// width that remains. Widths come from AppKit rather than hardcoded
+    /// guesses, so a complete “Open Terminal” or approval label can never be
+    /// squeezed into ellipsis by layout math.
     public override func layout() {
         super.layout()
-        stateImageView.frame = NSRect(x: 0, y: 4, width: 19, height: 19)
 
+        let iconSize: CGFloat = 18
+        stateImageView.frame = NSRect(
+            x: 0,
+            y: (bounds.height - iconSize) / 2,
+            width: iconSize,
+            height: iconSize
+        )
+
+        let controlSpacing: CGFloat = 6
+        let textGap: CGFloat = 8
         var rightEdge = bounds.width
-        for button in approvalButtons.reversed() {
-            let width: CGFloat = button.title == "Always" ? 82 : 74
-            rightEdge -= width
-            button.frame = NSRect(x: rightEdge, y: 2, width: width, height: 26)
-            rightEdge -= 6
-        }
-        rightEdge -= 34
-        copyButton.frame = NSRect(x: rightEdge, y: 2, width: 34, height: 26)
-        rightEdge -= 6 + 112
-        openButton.frame = NSRect(x: rightEdge, y: 2, width: 112, height: 26)
-        rightEdge -= 8
 
-        let textWidth = max(80, rightEdge - 25)
-        titleLabel.frame = NSRect(x: 25, y: 13, width: textWidth, height: 15)
-        subtitleLabel.frame = NSRect(x: 25, y: 1, width: textWidth, height: 13)
+        // Placing from right to left preserves the desired visual order:
+        // Allow, Always, Reject, then copy/open to their left.
+        for button in approvalButtons.reversed() {
+            let width = measuredTouchBarButtonWidth(button, minimum: 74)
+            rightEdge -= width
+            button.frame = NSRect(x: rightEdge, y: 1, width: width, height: 28)
+            rightEdge -= controlSpacing
+        }
+
+        let copyWidth = measuredTouchBarButtonWidth(copyButton, minimum: 34)
+        rightEdge -= copyWidth
+        copyButton.frame = NSRect(x: rightEdge, y: 1, width: copyWidth, height: 28)
+        rightEdge -= controlSpacing
+
+        let openWidth = measuredTouchBarButtonWidth(openButton, minimum: 112)
+        rightEdge -= openWidth
+        openButton.frame = NSRect(x: rightEdge, y: 1, width: openWidth, height: 28)
+        rightEdge -= textGap
+
+        let textX: CGFloat = 24
+        let textWidth = max(0, rightEdge - textX)
+        let titleHeight: CGFloat = 13
+        let subtitleHeight: CGFloat = 11
+        let lineGap: CGFloat = 2
+        let textBlockHeight = titleHeight + subtitleHeight + lineGap
+        let subtitleY = floor((bounds.height - textBlockHeight) / 2)
+        let titleY = subtitleY + subtitleHeight + lineGap
+
+        titleLabel.frame = NSRect(x: textX, y: titleY, width: textWidth, height: titleHeight)
+        subtitleLabel.frame = NSRect(x: textX, y: subtitleY, width: textWidth, height: subtitleHeight)
     }
 
     required init?(coder: NSCoder) {
@@ -191,24 +154,10 @@ public enum ExpandedControlFactory {
         let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: title) ?? NSImage()
         let button = NSButton(image: image, target: target, action: action)
         button.imagePosition = .imageOnly
-        button.widthAnchor.constraint(equalToConstant: 38).isActive = true
-        button.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        button.widthAnchor.constraint(equalToConstant: TouchBarLayoutPlanner.navigationWidth).isActive = true
+        button.heightAnchor.constraint(equalToConstant: 28).isActive = true
         button.setAccessibilityLabel(title)
         return button
-    }
-
-    public static func makeSessionButton(session: AgentSession,
-                                         displayElapsedSeconds: TimeInterval?,
-                                         isSelected: Bool,
-                                         target: AnyObject?,
-                                         action: Selector?) -> SessionPillButton {
-        SessionPillButton(
-            session: session,
-            displayElapsedSeconds: displayElapsedSeconds,
-            isSelected: isSelected,
-            target: target,
-            action: action
-        )
     }
 
     public static func makeStatsLabel(text: String) -> NSTextField {
@@ -263,6 +212,9 @@ public enum ExpandedControlFactory {
         let button = NSButton(title: title, image: image ?? NSImage(), target: target, action: action)
         button.imagePosition = .imageLeft
         button.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+        if let cell = button.cell as? NSButtonCell {
+            cell.lineBreakMode = .byTruncatingTail
+        }
         return button
     }
 

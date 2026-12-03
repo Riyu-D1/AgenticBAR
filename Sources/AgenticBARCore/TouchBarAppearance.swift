@@ -61,11 +61,6 @@ public enum TouchBarAppearancePlanner {
         )
     }
 
-    public static func segmentTitle(for session: AgentSession) -> String {
-        let task = DevinWindowTitleParser.shortenedTaskName(session.taskName, maximumCharacters: 16)
-        return "\(task) · \(compactStateName(for: session.state)) · \(compactElapsed(session.elapsedSeconds))"
-    }
-
     public static func statsText(sessions: [AgentSession], selectedSession: AgentSession?) -> String {
         let summary = SessionStatsPlanner.summary(
             sessions: sessions,
@@ -78,14 +73,14 @@ public enum TouchBarAppearancePlanner {
 
     public static func statsText(summary: SessionStatsSummary, compact: Bool = false) -> String {
         if compact {
-            // The detail page already shows model, mode and context in its
-            // subtitle. The compact cluster keeps counts and truthful working
-            // time so the item always fits beside the detail controls.
+            // Touch Bar space is scarce. The compact cluster keeps the facts
+            // that must always be visible; model, mode and context remain in
+            // the detail subtitle and the menu-bar menu.
             return [
                 "\(summary.running) running",
                 "\(summary.waiting) waiting",
-                "\(summary.doneToday) done today",
-                "\(compactElapsed(summary.totalActiveSeconds)) working"
+                "\(summary.doneToday) done",
+                "\(compactElapsed(summary.totalActiveSeconds))"
             ].joined(separator: " · ")
         }
         var parts = [
@@ -106,11 +101,6 @@ public enum TouchBarAppearancePlanner {
             parts.append("ctx \(compactTokenCount(used))/\(compactTokenCount(limit)) \(percent)%")
         }
         return parts.joined(separator: " · ")
-    }
-
-    public static func pillTitle(for session: AgentSession, elapsedSeconds: TimeInterval?) -> String {
-        let task = DevinWindowTitleParser.shortenedTaskName(session.taskName, maximumCharacters: 28)
-        return "\(task) · \(compactElapsed(elapsedSeconds ?? session.elapsedSeconds))"
     }
 
     public static func detailSubtitle(for session: AgentSession, elapsedSeconds: TimeInterval?) -> String {
@@ -164,16 +154,6 @@ public enum TouchBarAppearancePlanner {
         let minutes = totalSeconds / 60
         if minutes < 60 { return "\(minutes)m" }
         return String(format: "%dh%02dm", minutes / 60, minutes % 60)
-    }
-
-    private static func compactStateName(for state: SessionState) -> String {
-        switch state {
-        case .working: return "working"
-        case .waitingApproval: return "waiting"
-        case .done: return "done"
-        case .idle: return "idle"
-        case .error: return "error"
-        }
     }
 
     private static func accessibilityLabel(prefix: String, sessions: [AgentSession]) -> String {

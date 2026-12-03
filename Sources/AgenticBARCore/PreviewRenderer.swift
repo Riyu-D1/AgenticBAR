@@ -85,24 +85,31 @@ public struct PreviewRenderer {
 
         switch kind {
         case .list(let sessions, let stats):
-            let statsText = TouchBarAppearancePlanner.statsText(summary: stats)
+            let statsText = TouchBarAppearancePlanner.statsText(summary: stats, compact: true)
             let measured = ExpandedTouchBarController.measureStatsTextWidth(statsText)
             let layout = TouchBarLayoutPlanner.listLayout(measuredStatsTextWidth: measured)
-            var x: CGFloat = 56
-            let width = min(layout.scrubberWidth, max(180, CGFloat(sessions.count) * 176))
-            let buttonWidth = (width - CGFloat(max(0, sessions.count - 1)) * 6) / CGFloat(max(1, sessions.count))
+            let viewport = NSView(frame: NSRect(x: 88, y: 0, width: layout.scrubberWidth, height: 30))
+            viewport.wantsLayer = true
+            viewport.layer?.masksToBounds = true
+            scene.addSubview(viewport)
+
+            var x: CGFloat = 0
             for session in sessions {
-                let button = ExpandedControlFactory.makeSessionButton(
+                let row = SessionScrubberItemView(frame: NSRect(
+                    x: x,
+                    y: 0,
+                    width: TouchBarLayoutPlanner.sessionRowWidth,
+                    height: TouchBarLayoutPlanner.sessionRowHeight
+                ))
+                row.update(
                     session: session,
                     displayElapsedSeconds: session.elapsedSeconds,
-                    isSelected: session.id == sessions.first?.id,
-                    target: nil,
-                    action: nil
+                    isFocused: session.id == sessions.first?.id
                 )
-                button.frame = NSRect(x: x, y: 3, width: buttonWidth, height: 24)
-                scene.addSubview(button)
-                x += buttonWidth + 6
+                viewport.addSubview(row)
+                x += TouchBarLayoutPlanner.sessionRowWidth + TouchBarLayoutPlanner.sessionRowSpacing
             }
+            viewport.layoutSubtreeIfNeeded()
             let statsLabel = ExpandedControlFactory.makeStatsLabel(text: statsText)
             statsLabel.frame = NSRect(x: 1085 - layout.statsWidth - 8, y: 6, width: layout.statsWidth, height: 18)
             scene.addSubview(statsLabel)
@@ -249,6 +256,89 @@ public enum PreviewFixtures {
         SessionStatsPlanner.summary(
             sessions: sessions,
             completions: [SessionCompletion(sessionID: doneSession.id, finishedAt: Date())],
+            selectedSession: sessions.first,
+            now: Date()
+        )
+    }
+
+    // Hardware-QA fixtures use deliberately generic task names, opaque fixture
+    // ids, no ttys and no machine paths. The three required edge times are
+    // exactly 59m, 1h03m and 12h40m.
+    public static let qaWorking59 = session(
+        id: "qa-working-59m",
+        task: "Validate distributed cache failover behavior across a deliberately long session title",
+        state: .working,
+        window: 1,
+        elapsedSeconds: 3_540,
+        modelName: "SWE-2.1 Max",
+        activity: "Running integration tests"
+    )
+
+    public static let qaWaiting1h03 = session(
+        id: "qa-waiting-1h03m",
+        task: "Review migration approval",
+        state: .waitingApproval,
+        window: 2,
+        elapsedSeconds: 3_780,
+        modelName: "SWE-2.1 Max",
+        activity: "Waiting for approval to apply the migration patch"
+    )
+
+    public static let qaIdle12h40 = session(
+        id: "qa-idle-12h40m",
+        task: "Explore follow-up telemetry checks with a long idle session title",
+        state: .idle,
+        window: 3,
+        elapsedSeconds: 45_600,
+        modelName: "SWE-2.1 Max",
+        activity: "Ready for input"
+    )
+
+    public static let qaDone = session(
+        id: "qa-finished",
+        task: "Finished release notes",
+        state: .done,
+        window: 4,
+        elapsedSeconds: 5_400,
+        modelName: "SWE-2.1 Max",
+        activity: "Finished release-note validation"
+    )
+
+    public static let qaError = session(
+        id: "qa-error",
+        task: "Recover failed snapshot",
+        state: .error,
+        window: 5,
+        elapsedSeconds: 1_200,
+        modelName: "SWE-2.1 Max",
+        activity: "Snapshot validation failed"
+    )
+
+    public static let qaWorkingExtra = session(
+        id: "qa-working-extra",
+        task: "Measure startup regression",
+        state: .working,
+        window: 6,
+        elapsedSeconds: 720,
+        modelName: "SWE-2.1 Max",
+        activity: "Measuring startup timing"
+    )
+
+    public static let qaOneSession = [qaWorking59]
+    public static let qaThreeSessions = [qaWorking59, qaWaiting1h03, qaIdle12h40]
+    public static let qaSixSessions = [
+        qaWorking59,
+        qaWaiting1h03,
+        qaIdle12h40,
+        qaDone,
+        qaError,
+        qaWorkingExtra
+    ]
+
+    public static func qaStats(for sessions: [AgentSession]) -> SessionStatsSummary {
+        SessionStatsPlanner.summary(
+            sessions: sessions,
+            completions: [SessionCompletion(sessionID: qaDone.id, finishedAt: Date())],
             selectedSession: sessions.first,
             now: Date()
         )

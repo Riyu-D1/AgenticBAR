@@ -64,18 +64,6 @@ struct TouchBarAppearanceTests {
         #expect(!appearance.pulse)
     }
 
-    @Test func sessionSegmentTitleContainsTaskStateAndElapsedTime() {
-        let title = TouchBarAppearancePlanner.segmentTitle(for: session(
-            id: "one",
-            state: .working,
-            task: "Migration tests",
-            elapsedSeconds: 754
-        ))
-        #expect(title.contains("Migration tests"))
-        #expect(title.contains("working"))
-        #expect(title.contains("12m"))
-    }
-
     @Test func statsTextCountsStatesAndIncludesSelectedModelWhenReported() {
         let stats = TouchBarAppearancePlanner.statsText(
             sessions: [

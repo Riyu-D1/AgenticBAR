@@ -18,16 +18,11 @@ public struct SessionTracker {
     }
 
     public mutating func update(_ newSessions: [AgentSession], now: Date) {
-        let previousStates = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0.state) })
-        var sortedSessions = newSessions.sorted { lhs, rhs in
+        let sortedSessions = newSessions.sorted { lhs, rhs in
             if lhs.windowID == rhs.windowID { return lhs.id < rhs.id }
             return lhs.windowID < rhs.windowID
         }
 
-        // Returning to the prompt in a live process is not a completion.
-        // Completions are recorded only by SessionRuntimeTracker when a
-        // process that worked exits, or the TUI itself reports a finished run.
-        _ = previousStates
         let startOfToday = Calendar.current.startOfDay(for: now)
         completionEvents = completionEvents.filter { $0.finishedAt >= startOfToday }
         sessions = sortedSessions
@@ -89,21 +84,5 @@ public struct SessionTracker {
 
     private var preferredFocus: AgentSession? {
         sessions.first { $0.state == .waitingApproval } ?? sessions.first
-    }
-}
-
-private extension AgentSession {
-    func replacingState(_ state: SessionState) -> AgentSession {
-        AgentSession(
-            id: id,
-            sourceName: sourceName,
-            taskName: taskName,
-            state: state,
-            windowID: windowID,
-            tty: tty,
-            elapsedSeconds: elapsedSeconds,
-            modelName: modelName,
-            lastActivity: lastActivity
-        )
     }
 }

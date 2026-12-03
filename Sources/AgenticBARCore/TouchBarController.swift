@@ -55,6 +55,11 @@ public final class TouchBarController {
             self?.onApproval?(action)
         }
         expandedController.onDidClose = { [weak self] in
+            // A system-modal bar suppresses the mini Control Strip while it is
+            // visible. macOS does not reliably re-show our tray item after the
+            // modal is dismissed, so closing the expansion must re-assert the
+            // already-installed item rather than leaving an empty strip.
+            self?.trayController.reassertPresence()
             self?.onExpandedBarClosed?()
         }
     }

@@ -59,15 +59,16 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
     )
     private var machine = TouchBarExpansionStateMachine()
     private var touchBar: NSTouchBar?
-    private let sessionScrubberController = SessionScrubberController()
+    let sessionScrubberController = SessionScrubberController()
     private var statsLabel: NSTextField?
+    private var statsWidthConstraint: NSLayoutConstraint?
     private var detailView: SessionDetailView?
+    private var detailWidthConstraint: NSLayoutConstraint?
     private var messageLabel: NSTextField?
     private var presentedViews: [NSView] = []
     private var tickTimer: Timer?
     private var visibilityObservation: NSKeyValueObservation?
     private var structuralFingerprint = StructuralFingerprint(page: .list, sessionIDs: [], status: .devinNotFound, approvalSessionID: nil)
-    private var inputReceivedAt = Date()
     private var dismissalGeneration = 0
 
     public var isExpanded: Bool {
@@ -86,14 +87,10 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
         sessionScrubberController.onSessionSelected = { [weak self] sessionID in
             self?.drillIntoSession(sessionID)
         }
-        sessionScrubberController.onSessionLongPressed = { [weak self] sessionID in
-            self?.showQuickActions(for: sessionID)
-        }
     }
 
     public func update(_ input: ExpandedTouchBarInput) {
         self.input = input
-        inputReceivedAt = Date()
 
         guard machine.isExpanded else { return }
         if case .detail(let sessionID) = machine.page,
@@ -225,7 +222,9 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
 
     private func clearControlReferences() {
         statsLabel = nil
+        statsWidthConstraint = nil
         detailView = nil
+        detailWidthConstraint = nil
         messageLabel = nil
         presentedViews.removeAll()
     }
@@ -256,7 +255,7 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     private func currentStatsText() -> String {
-        TouchBarAppearancePlanner.statsText(summary: displayedStats(), compact: machine.page != .list)
+        TouchBarAppearancePlanner.statsText(summary: displayedStats(), compact: true)
     }
 
     private func refreshDynamicControls() {
@@ -272,6 +271,24 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
         }
         if input.status != .sessions {
             messageLabel?.stringValue = input.status.message
+        }
+        updateLayoutWidths()
+    }
+
+    /// Keeps the live item widths tied to the current measured stats text.
+    /// Updating only the label string while leaving stale fixed widths was the
+    /// root cause of later clipping as counts and working-time widths changed.
+    private func updateLayoutWidths() {
+        let measuredStatsWidth = Self.measureStatsTextWidth(currentStatsText())
+        switch machine.page {
+        case .list:
+            let layout = TouchBarLayoutPlanner.listLayout(measuredStatsTextWidth: measuredStatsWidth)
+            sessionScrubberController.setPreferredWidth(layout.scrubberWidth)
+            statsWidthConstraint?.constant = layout.statsWidth
+        case .detail:
+            let layout = TouchBarLayoutPlanner.detailLayout(measuredStatsTextWidth: measuredStatsWidth)
+            detailWidthConstraint?.constant = layout.detailWidth
+            statsWidthConstraint?.constant = layout.statsWidth
         }
     }
 
@@ -296,22 +313,22 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
             return item
 
         case .sessionList:
-            let scrubber = sessionScrubberController.scrubber
             sessionScrubberController.update(
                 sessions: input.sessions,
                 selectedSessionID: input.selectedSessionID
             )
             let statsText = currentStatsText()
             let layout = TouchBarLayoutPlanner.listLayout(measuredStatsTextWidth: Self.measureStatsTextWidth(statsText))
-            scrubber.widthAnchor.constraint(equalToConstant: layout.scrubberWidth).isActive = true
-            scrubber.heightAnchor.constraint(equalToConstant: 30).isActive = true
-            return customItem(identifier, view: scrubber)
+            sessionScrubberController.setPreferredWidth(layout.scrubberWidth)
+            return customItem(identifier, view: sessionScrubberController.containerView)
 
         case .stats:
             let text = currentStatsText()
             let label = ExpandedControlFactory.makeStatsLabel(text: text)
             let statsWidth = TouchBarLayoutPlanner.statsWidth(measuredTextWidth: Self.measureStatsTextWidth(text))
-            label.widthAnchor.constraint(equalToConstant: statsWidth).isActive = true
+            let widthConstraint = label.widthAnchor.constraint(equalToConstant: statsWidth)
+            widthConstraint.isActive = true
+            statsWidthConstraint = widthConstraint
             statsLabel = label
             let item = customItem(identifier, view: label)
             // Stats must survive width pressure: NSTouchBar drops the lowest
@@ -338,7 +355,9 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
             )
             let statsText = currentStatsText()
             let layout = TouchBarLayoutPlanner.detailLayout(measuredStatsTextWidth: Self.measureStatsTextWidth(statsText))
-            view.widthAnchor.constraint(equalToConstant: layout.detailWidth).isActive = true
+            let widthConstraint = view.widthAnchor.constraint(equalToConstant: layout.detailWidth)
+            widthConstraint.isActive = true
+            detailWidthConstraint = widthConstraint
             view.heightAnchor.constraint(equalToConstant: 30).isActive = true
             detailView = view
             return customItem(identifier, view: view)
@@ -369,6 +388,10 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     @objc private func navigationTapped() {
+        handleNavigation()
+    }
+
+    func handleNavigation() {
         if machine.page != .list {
             machine.backToList(now: Date())
             presentExpandedBar()
@@ -387,10 +410,6 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
         presentExpandedBar()
     }
 
-    private func showQuickActions(for sessionID: String) {
-        drillIntoSession(sessionID)
-    }
-
     @objc private func openTerminalTapped() {
         guard case .detail(let sessionID) = machine.page else { return }
         machine.userActed()
@@ -403,7 +422,7 @@ public final class ExpandedTouchBarController: NSObject, NSTouchBarDelegate {
               let session = input.sessions.first(where: { $0.id == sessionID }) else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(session.taskName, forType: .string)
-        machine.userActed()
+        machine.noteInteraction(now: Date())
     }
 
     @objc private func approvalButtonTapped(_ sender: NSButton) {
