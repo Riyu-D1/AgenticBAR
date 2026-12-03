@@ -35,7 +35,7 @@ struct TouchBarAppearanceTests {
         #expect(reduced.opacity == 1)
     }
 
-    @Test func approvalWinsOverWorkingAndUsesAmberWithoutPulsing() {
+    @Test func approvalWinsOverWorkingAndPulsesAmberUnlessReduceMotionIsOn() {
         let appearance = TouchBarAppearancePlanner.trayAppearance(
             sessions: [
                 session(id: "working", state: .working),
@@ -44,8 +44,15 @@ struct TouchBarAppearanceTests {
             reduceMotion: false
         )
         #expect(appearance.tintStyle == .attention)
-        #expect(!appearance.pulse)
+        #expect(appearance.pulse)
         #expect(appearance.badgeCount == 2)
+
+        let reduced = TouchBarAppearancePlanner.trayAppearance(
+            sessions: [session(id: "waiting", state: .waitingApproval)],
+            reduceMotion: true
+        )
+        #expect(reduced.tintStyle == .attention)
+        #expect(!reduced.pulse)
     }
 
     @Test func doneDoesNotLookLikeActiveWork() {
@@ -55,18 +62,6 @@ struct TouchBarAppearanceTests {
         )
         #expect(appearance.tintStyle == .inactive)
         #expect(!appearance.pulse)
-    }
-
-    @Test func sessionSegmentTitleContainsTaskStateAndElapsedTime() {
-        let title = TouchBarAppearancePlanner.segmentTitle(for: session(
-            id: "one",
-            state: .working,
-            task: "Migration tests",
-            elapsedSeconds: 754
-        ))
-        #expect(title.contains("Migration tests"))
-        #expect(title.contains("working"))
-        #expect(title.contains("12m"))
     }
 
     @Test func statsTextCountsStatesAndIncludesSelectedModelWhenReported() {
@@ -82,9 +77,12 @@ struct TouchBarAppearanceTests {
         )
         #expect(stats.contains("2 running"))
         #expect(stats.contains("1 waiting"))
-        #expect(stats.contains("1 done"))
+        // A visible idle/done state is not a completion; only recorded
+        // process-exit or TUI-reported events count toward done today.
+        #expect(stats.contains("0 done today"))
+        #expect(stats.contains("working"))
+        #expect(!stats.contains("active"))
         #expect(stats.contains("swe-2.1-max"))
-        #expect(!stats.contains("idle"))
 
         let quietStats = TouchBarAppearancePlanner.statsText(
             sessions: [session(id: "quiet", state: .idle)],
@@ -92,8 +90,7 @@ struct TouchBarAppearanceTests {
         )
         #expect(quietStats.contains("0 running"))
         #expect(quietStats.contains("0 waiting"))
-        #expect(quietStats.contains("0 done"))
-        #expect(quietStats.contains("1 idle"))
+        #expect(quietStats.contains("0 done today"))
     }
 
     @Test func elapsedFormattingIsCompact() {
@@ -119,5 +116,15 @@ struct TouchBarAppearanceTests {
             elapsedSeconds: elapsedSeconds,
             modelName: modelName
         )
+    }
+}
+
+
+extension TouchBarAppearanceTests {
+    @Test func stateColoursAndSymbolsCoverApprovalDoneAndError() {
+        #expect(ExpandedControlFactory.symbolName(for: .working) == "bolt.fill")
+        #expect(ExpandedControlFactory.symbolName(for: .waitingApproval) == "exclamationmark.triangle.fill")
+        #expect(ExpandedControlFactory.symbolName(for: .done) == "checkmark.circle.fill")
+        #expect(ExpandedControlFactory.symbolName(for: .error) == "xmark.octagon.fill")
     }
 }

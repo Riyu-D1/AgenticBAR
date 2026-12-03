@@ -6,8 +6,7 @@ public enum DevinStateParser {
     private static let inspectedCharacterCount = 1_800
 
     public static func parse(visibleBuffer: String) -> SessionState {
-        let tail = String(visibleBuffer.suffix(inspectedCharacterCount))
-            .replacingOccurrences(of: "\r", with: "\n")
+        let tail = normalizedTail(visibleBuffer)
 
         if isApprovalPrompt(tail) {
             return .waitingApproval
@@ -15,7 +14,48 @@ public enum DevinStateParser {
         if tail.contains("esc twice to interrupt") || tail.contains("esc again to interrupt") {
             return .working
         }
+        if isErrorTail(tail) {
+            return .error
+        }
         return .idle
+    }
+
+    /// Extracts the most recent human-readable action or step from the CLI
+    /// tail. Decorative input-box and model/status lines are ignored.
+    public static func lastActivity(visibleBuffer: String) -> String? {
+        let lines = normalizedTail(visibleBuffer)
+            .split(separator: "\n", omittingEmptySubsequences: true)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        for line in lines.reversed() {
+            guard isActivityLine(line) else { continue }
+            return String(line.prefix(90))
+        }
+        return nil
+    }
+
+    private static func normalizedTail(_ visibleBuffer: String) -> String {
+        String(visibleBuffer.suffix(inspectedCharacterCount))
+            .replacingOccurrences(of: "\r", with: "\n")
+    }
+
+    private static func isErrorTail(_ text: String) -> Bool {
+        text.split(separator: "\n", omittingEmptySubsequences: true)
+            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            .suffix(8)
+            .contains { line in
+                line.hasPrefix("error:") || line.hasPrefix("✗") || line.hasPrefix("x ") || line.hasPrefix("failed:")
+            }
+    }
+
+    private static func isActivityLine(_ line: String) -> Bool {
+        guard !line.isEmpty else { return false }
+        if line.contains("↑↓ select") || line.contains("esc cancel") { return false }
+        if line.hasPrefix("❭") || line.hasPrefix("─") { return false }
+        if line.contains("Context:") && line.contains("SWE-") { return false }
+        if line == "Allow" || line == "Bypass mode" || line == "Deny" { return false }
+        return line.hasPrefix("✓") || line.hasPrefix("⏺") || line.hasPrefix("✗")
+            || line.contains("Running tools") || line.contains("Thinking")
+            || line.lowercased().hasPrefix("error:")
     }
 
     private static func isApprovalPrompt(_ text: String) -> Bool {

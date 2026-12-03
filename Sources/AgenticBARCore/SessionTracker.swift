@@ -5,50 +5,40 @@ import Foundation
 public struct SessionTracker {
     public private(set) var sessions: [AgentSession] = []
     public private(set) var focusedSessionID: String?
-    private var completionStartedAt: [String: Date] = [:]
+    public private(set) var completionEvents: [SessionCompletion] = []
+    public private(set) var completionEventCount = 0
 
-    public init() {}
+    public init(completionEvents: [SessionCompletion] = []) {
+        self.completionEvents = completionEvents
+        self.completionEventCount = completionEvents.count
+    }
 
     public mutating func update(_ newSessions: [AgentSession]) {
         update(newSessions, now: Date())
     }
 
     public mutating func update(_ newSessions: [AgentSession], now: Date) {
-        let previousStates = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0.state) })
-        var sortedSessions = newSessions.sorted { lhs, rhs in
+        let sortedSessions = newSessions.sorted { lhs, rhs in
             if lhs.windowID == rhs.windowID { return lhs.id < rhs.id }
             return lhs.windowID < rhs.windowID
         }
 
-        // Devin's terminal buffer does not expose a separate persistent done
-        // state. Preserve a brief completion state when a session transitions
-        // from working back to its idle prompt, then let it settle to idle.
-        for index in sortedSessions.indices {
-            let session = sortedSessions[index]
-            switch session.state {
-            case .idle:
-                if previousStates[session.id] == .working {
-                    completionStartedAt[session.id] = now
-                }
-                if let started = completionStartedAt[session.id],
-                   now.timeIntervalSince(started) <= SessionTiming.doneStateDuration {
-                    sortedSessions[index] = session.replacingState(.done)
-                } else {
-                    completionStartedAt.removeValue(forKey: session.id)
-                }
-            case .done, .working, .waitingApproval:
-                completionStartedAt.removeValue(forKey: session.id)
-            }
-        }
-
-        let liveIDs = Set(sortedSessions.map(\.id))
-        completionStartedAt = completionStartedAt.filter { liveIDs.contains($0.key) }
+        let startOfToday = Calendar.current.startOfDay(for: now)
+        completionEvents = completionEvents.filter { $0.finishedAt >= startOfToday }
         sessions = sortedSessions
 
         if let focusedSessionID, sessions.contains(where: { $0.id == focusedSessionID }) {
             return
         }
         focusedSessionID = preferredFocus?.id
+    }
+
+    /// Records a completion once per opaque process key. The same pid can
+    /// never be counted twice in a day, no matter how often it goes idle.
+    public mutating func recordCompletion(_ completion: SessionCompletion) {
+        guard !completionEvents.contains(where: { $0.sessionID == completion.sessionID }) else { return }
+        completionEvents.append(completion)
+        completionEventCount += 1
     }
 
     public mutating func tap(sessionID: String) {
@@ -94,20 +84,5 @@ public struct SessionTracker {
 
     private var preferredFocus: AgentSession? {
         sessions.first { $0.state == .waitingApproval } ?? sessions.first
-    }
-}
-
-private extension AgentSession {
-    func replacingState(_ state: SessionState) -> AgentSession {
-        AgentSession(
-            id: id,
-            sourceName: sourceName,
-            taskName: taskName,
-            state: state,
-            windowID: windowID,
-            tty: tty,
-            elapsedSeconds: elapsedSeconds,
-            modelName: modelName
-        )
     }
 }
