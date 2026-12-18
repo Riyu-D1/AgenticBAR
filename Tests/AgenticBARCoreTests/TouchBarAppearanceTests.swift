@@ -93,6 +93,33 @@ struct TouchBarAppearanceTests {
         #expect(quietStats.contains("0 done today"))
     }
 
+    @Test func trayMotionStaysSlowAndNeverFlickers() {
+        let working = TouchBarAppearancePlanner.trayAppearance(
+            sessions: [session(id: "working", state: .working)],
+            reduceMotion: false
+        )
+        let approval = TouchBarAppearancePlanner.trayAppearance(
+            sessions: [session(id: "waiting", state: .waitingApproval)],
+            reduceMotion: false
+        )
+        let reduced = TouchBarAppearancePlanner.trayAppearance(
+            sessions: [session(id: "working", state: .working)],
+            reduceMotion: true
+        )
+        let workingMotion = TouchBarAppearancePlanner.trayMotion(for: working)
+        let approvalMotion = TouchBarAppearancePlanner.trayMotion(for: approval)
+        let reducedMotion = TouchBarAppearancePlanner.trayMotion(for: reduced)
+
+        #expect(workingMotion.pulses)
+        #expect(workingMotion.duration >= 2.5)
+        #expect(workingMotion.minimumOpacity >= 0.7)
+        #expect(approvalMotion.pulses)
+        #expect(approvalMotion.duration < workingMotion.duration)
+        #expect(approvalMotion.duration >= 1.2)
+        #expect(approvalMotion.minimumOpacity >= 0.7)
+        #expect(!reducedMotion.pulses)
+    }
+
     @Test func elapsedFormattingIsCompact() {
         #expect(TouchBarAppearancePlanner.compactElapsed(nil) == "—")
         #expect(TouchBarAppearancePlanner.compactElapsed(20) == "<1m")

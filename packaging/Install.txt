@@ -1,0 +1,61 @@
+AgenticBAR 1.0.0 for macOS
+
+AgenticBAR shows Devin sessions in the menu bar and, on a MacBook Pro
+with a Touch Bar, in the Control Strip. It is not affiliated with Cognition.
+
+This copy is unsigned. It is not notarized, and it does not use an Apple
+Developer ID certificate. macOS Gatekeeper will warn you the first time
+you open it. That is expected.
+
+Install
+1. Unzip this archive if you have not already.
+2. Drag AgenticBAR.app into the Applications folder. Do not run it from
+   Downloads or from inside the zip. macOS otherwise translocates the app
+   and login items and permissions get confused.
+3. Open AgenticBAR from Applications.
+
+Gatekeeper
+- macOS Sequoia and later: the first open is blocked. Open System Settings,
+  go to Privacy & Security, and click Open Anyway next to the AgenticBAR
+  message. Then click Open.
+- Earlier macOS versions: Control-click AgenticBAR.app, choose Open, then
+  choose Open again.
+- If macOS says the app is damaged or should be moved to the Trash, the
+  download quarantine flag is blocking the unsigned bundle. Quit the app
+  if it is running, then in Terminal run:
+
+    xattr -dr com.apple.quarantine /Applications/AgenticBAR.app
+
+  Open the app from Applications again. This does not add a signature. It
+  only removes the quarantine flag from this copy.
+
+The app has no Dock icon. After it opens, look in the menu bar for the
+node mark.
+
+Permissions
+- Terminal Automation, if macOS asks: AgenticBAR reads window titles and
+  the visible text of the selected tab, and it can bring the matching
+  Terminal window forward. It does not type into Terminal except when you
+  press Allow, Always, or Reject.
+- Accessibility, only if you want those approval keys: choose
+  Enable approval keys… in the menu, or press an approval button. AgenticBAR
+  does not ask for this at launch. It does not need Input Monitoring.
+
+No Touch Bar, or no Devin
+The menu bar still works. It tells you when this Mac has no Touch Bar, and
+when the Devin CLI is not installed. Sessions, when Devin is running in
+Terminal.app, can be focused from the menu. A session that is waiting for
+approval has Allow, Always Allow, and Reject in its submenu.
+
+Uninstall
+1. If Launch at Login is on, turn it off in the AgenticBAR menu first.
+2. Quit AgenticBAR.
+3. Move AgenticBAR.app from Applications to the Trash.
+4. Optional: delete the ~/.agenticbar folder to remove settings and the
+   local counts of working time and completions. That folder does not
+   contain task names or Terminal text.
+5. If System Settings still lists AgenticBAR under Privacy & Security,
+   you can remove those entries.
+
+Requirements: macOS 13 or later. Intel and Apple silicon are both in this
+download. A Touch Bar is optional.

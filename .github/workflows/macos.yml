@@ -1,0 +1,78 @@
+name: macOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-package:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test
+        run: swift test
+
+      - name: Build the unsigned universal download
+        run: make dist
+
+      - name: Check architectures, deployment target, and app icon
+        run: |
+          set -euo pipefail
+          unzip -q dist/AgenticBAR-*-macOS.zip -d /tmp/agenticbar-dist
+          app="$(find /tmp/agenticbar-dist -type d -name 'AgenticBAR.app' | head -n 1)"
+          test -n "$app"
+          echo "Bundle contents:"
+          find "$app" | sort
+          bin="$app/Contents/MacOS/AgenticBAR"
+          test -x "$bin"
+          lipo -info "$bin"
+          lipo -info "$bin" | grep -q arm64
+          lipo -info "$bin" | grep -q x86_64
+          file "$bin" | grep -q executable
+          if codesign -dv "$bin" 2>&1 | grep -q "Signature=adhoc"; then
+            echo "downloadable app must be unsigned, not ad-hoc signed"
+            exit 1
+          fi
+          otool -l "$bin" | grep -A5 LC_BUILD_VERSION
+          otool -l "$bin" | grep -q "minos 13"
+          plist="$app/Contents/Info.plist"
+          icon_file="$(plutil -extract CFBundleIconFile raw -o - "$plist")"
+          case "$icon_file" in
+            *.icns) icon_path="$app/Contents/Resources/$icon_file" ;;
+            *) icon_path="$app/Contents/Resources/${icon_file}.icns" ;;
+          esac
+          if [ ! -s "$icon_path" ]; then
+            echo "Info.plist CFBundleIconFile is '$icon_file' but $icon_path is missing or empty"
+            exit 1
+          fi
+          file "$icon_path" | grep -qi icns
+          if [ -e "$app/Contents/_CodeSignature" ]; then
+            echo "packaged app still has Contents/_CodeSignature"
+            exit 1
+          fi
+
+      - name: Render fixture previews
+        run: |
+          bin=".build/release/AgenticBAR"
+          test -x "$bin"
+          "$bin" --render-previews "${{ runner.temp }}/previews"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AgenticBAR-macOS
+          path: dist/*.zip
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fixture-previews
+          path: ${{ runner.temp }}/previews
+          if-no-files-found: error

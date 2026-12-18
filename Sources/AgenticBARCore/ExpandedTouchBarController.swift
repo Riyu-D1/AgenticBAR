@@ -4,13 +4,15 @@ public enum ExpandedContentStatus: Equatable {
     case sessions
     case empty
     case devinNotFound
+    case devinNotInstalled
     case error(String)
 
     public var message: String {
         switch self {
         case .sessions: return ""
-        case .empty: return "Devin is running, but no sessions are visible"
-        case .devinNotFound: return "Devin not found — start a session in Terminal"
+        case .empty: return "Devin is running, but no session is visible"
+        case .devinNotFound: return "No Devin session yet. Start one in Terminal"
+        case .devinNotInstalled: return "Devin CLI is not installed"
         case .error(let message): return message
         }
     }

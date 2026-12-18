@@ -16,9 +16,11 @@ public final class AgenticBarSettingsModel: ObservableObject {
     }
 
     public var onChange: ((AgenticBarConfig, Bool) -> Void)?
+    private let pollIntervalSeconds: TimeInterval
     private var isReady = false
 
     public init(config: AgenticBarConfig, launchAtLogin: Bool) {
+        self.pollIntervalSeconds = config.pollIntervalSeconds
         self.hotKey = config.openTouchBarHotKey
         self.autoCloseSeconds = config.expandedAutoCloseSeconds
         self.animationsEnabled = config.animationsEnabled
@@ -29,7 +31,7 @@ public final class AgenticBarSettingsModel: ObservableObject {
     private func emitIfReady() {
         guard isReady else { return }
         let config = AgenticBarConfig(
-            pollIntervalSeconds: 1,
+            pollIntervalSeconds: pollIntervalSeconds,
             openTouchBarHotKey: hotKey,
             expandedAutoCloseSeconds: autoCloseSeconds,
             animationsEnabled: animationsEnabled
@@ -40,13 +42,22 @@ public final class AgenticBarSettingsModel: ObservableObject {
 
 public struct AgenticBarSettingsView: View {
     @ObservedObject public var model: AgenticBarSettingsModel
+    public var touchBarDetail: String?
 
-    public init(model: AgenticBarSettingsModel) {
+    public init(model: AgenticBarSettingsModel, touchBarDetail: String? = nil) {
         self.model = model
+        self.touchBarDetail = touchBarDetail
     }
 
     public var body: some View {
         Form {
+            if let touchBarDetail {
+                Section {
+                    Text(touchBarDetail)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             Section("Touch Bar") {
                 TextField("Open shortcut", text: $model.hotKey)
                     .textFieldStyle(.roundedBorder)
@@ -63,20 +74,29 @@ public struct AgenticBarSettingsView: View {
             Section("Startup") {
                 Toggle("Launch at login", isOn: $model.launchAtLogin)
             }
+            Section {
+                Text("Shortcuts look like ctrl+opt+D. Allow, Always, and Reject need Accessibility permission, and they run only after you choose them.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .formStyle(.grouped)
         .padding(20)
-        .frame(width: 430)
+        .frame(width: 460)
     }
 }
 
 public final class SettingsWindowController: NSWindowController {
     public init(config: AgenticBarConfig,
                 launchAtLogin: Bool,
+                touchBarDetail: String? = nil,
                 onChange: @escaping (AgenticBarConfig, Bool) -> Void) {
         let model = AgenticBarSettingsModel(config: config, launchAtLogin: launchAtLogin)
         model.onChange = onChange
-        let hosting = NSHostingController(rootView: AgenticBarSettingsView(model: model))
+        let hosting = NSHostingController(
+            rootView: AgenticBarSettingsView(model: model, touchBarDetail: touchBarDetail)
+        )
         let window = NSWindow(contentViewController: hosting)
         window.title = "AgenticBAR Settings"
         window.styleMask = [.titled, .closable, .miniaturizable]

@@ -26,6 +26,20 @@ public struct TrayButtonAppearance: Equatable {
     }
 }
 
+public struct TrayMotion: Equatable {
+    public var pulses: Bool
+    public var duration: TimeInterval
+    public var minimumOpacity: Double
+    public var maximumOpacity: Double
+
+    public init(pulses: Bool, duration: TimeInterval, minimumOpacity: Double, maximumOpacity: Double) {
+        self.pulses = pulses
+        self.duration = duration
+        self.minimumOpacity = minimumOpacity
+        self.maximumOpacity = maximumOpacity
+    }
+}
+
 /// Pure state-to-appearance mapping. AppKit views consume these values so the
 /// native look and Reduce Motion behavior are testable without Touch Bar hardware.
 public enum TouchBarAppearancePlanner {
@@ -59,6 +73,25 @@ public enum TouchBarAppearancePlanner {
             pulse: false,
             accessibilityLabel: accessibilityLabel(prefix: sessions.isEmpty ? "No Devin sessions" : "Devin is idle", sessions: sessions)
         )
+    }
+
+    /// Working breathes slowly. Approval is a little faster, and neither dips
+    /// far enough to look like the control is flickering or disabled.
+    public static func trayMotion(for appearance: TrayButtonAppearance) -> TrayMotion {
+        guard appearance.pulse else {
+            return TrayMotion(
+                pulses: false,
+                duration: 0,
+                minimumOpacity: appearance.opacity,
+                maximumOpacity: appearance.opacity
+            )
+        }
+        switch appearance.tintStyle {
+        case .attention:
+            return TrayMotion(pulses: true, duration: 1.35, minimumOpacity: 0.78, maximumOpacity: 1)
+        case .active, .inactive:
+            return TrayMotion(pulses: true, duration: 3.2, minimumOpacity: 0.72, maximumOpacity: 1)
+        }
     }
 
     public static func statsText(sessions: [AgentSession], selectedSession: AgentSession?) -> String {

@@ -14,26 +14,30 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var config = AgenticBarConfig.default.normalized()
 
     private var statusItem: NSStatusItem?
-    private var statusMenuItem: NSMenuItem?
-    private var openTouchBarMenuItem: NSMenuItem?
-    private var pauseMenuItem: NSMenuItem?
-    private var launchAtLoginMenuItem: NSMenuItem?
     private var trayPersistenceController: TrayPersistenceController?
     private var hotKeyController: GlobalHotKeyController?
     private var settingsWindowController: SettingsWindowController?
     private var menuFingerprint = ""
+    private var menuImageState = ""
     private var isPaused = false
     private var permissionMessage: String?
     private var accessibilityTrusted = true
     private var persistedCompletionEventCount = 0
+    private var touchBarAvailability: TouchBarAvailability = .available
+    private var devinCLIInstalled = false
 
     public override init() {
         super.init()
     }
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
+        touchBarAvailability = TouchBarAvailability.resolve(
+            hardwarePresent: TouchBarHardware.isPresent(),
+            systemSupported: SystemModalTouchBar.isSupported
+        )
+        devinCLIInstalled = DevinCLI.isInstalled()
         print("AgenticBAR started")
-        print("System-tray Touch Bar API: \(SystemModalTouchBar.isSupported ? "supported" : "unsupported")")
+        print("Touch Bar: \(touchBarAvailability)")
         fflush(stdout)
 
         config = configStore.load()
@@ -45,12 +49,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             savedClocks: lastSavedClockValues,
             completedProcessKeys: Set(storedCompletions.map(\.sessionID))
         )
+        accessibilityTrusted = KeySender.isTrusted()
         setUpTouchBarCallbacks()
         setUpMenuBarItem()
-        _ = touchBarController.setEnabled(true)
+        syncTouchBarEnabled()
         setUpTrayPersistence()
         setUpGlobalHotKey()
-        accessibilityTrusted = KeySender.ensureTrusted()
 
         let monitor = SessionMonitor(
             sources: sources,
@@ -80,15 +84,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.tracker.tap(sessionID: sessionID)
             }
             self.refreshTouchBar()
-            self.performOnSource(for: session) { source in
-                try source.activate(session: session)
-            }
+            self.activate(session)
         }
         touchBarController.onApproval = { [weak self] action in
             guard let self, let target = self.tracker.approvalSession else { return }
-            self.performOnSource(for: target) { source in
-                try source.sendApproval(action, to: target)
-            }
+            self.sendApproval(action, to: target)
         }
         touchBarController.onExpandedBarClosed = { [weak self] in
             self?.trayPersistenceController?.expandedModalDidClose()
@@ -97,14 +97,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setUpTrayPersistence() {
         let controller = TrayPersistenceController(reassert: { [weak self] _ in
+            guard self?.touchBarAvailability.canPresent == true else { return }
             self?.touchBarController.reassertTray()
         })
-        controller.isEnabled = !isPaused
+        controller.isEnabled = !isPaused && touchBarAvailability.canPresent
         controller.start()
         trayPersistenceController = controller
     }
 
     private func setUpGlobalHotKey() {
+        hotKeyController?.stop()
+        hotKeyController = nil
+        guard touchBarAvailability.canPresent else { return }
         guard let hotKey = GlobalHotKey.parse(config.openTouchBarHotKey) else { return }
         let controller = GlobalHotKeyController(hotKey: hotKey)
         controller.onHotKey = { [weak self] in
@@ -131,8 +135,26 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func activate(_ session: AgentSession) {
+        performOnSource(for: session) { source in
+            try source.activate(session: session)
+        }
+    }
+
+    private func sendApproval(_ action: ApprovalAction, to session: AgentSession) {
+        if !KeySender.isTrusted() {
+            accessibilityTrusted = KeySender.ensureTrusted()
+            updateMenuState()
+            guard accessibilityTrusted else { return }
+        }
+        performOnSource(for: session) { source in
+            try source.sendApproval(action, to: session)
+        }
+    }
+
     private func handlePollUpdate(sessions: [AgentSession], errors: [String]) {
         accessibilityTrusted = KeySender.isTrusted()
+        devinCLIInstalled = DevinCLI.isInstalled()
         let now = Date()
         let devinSource = sources.compactMap { $0 as? DevinTerminalSessionSource }.first
         let runtimeUpdate = runtimeTracker.update(
@@ -195,12 +217,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
+    private func syncTouchBarEnabled() {
+        let enabled = !isPaused && touchBarAvailability.canPresent
+        _ = touchBarController.setEnabled(enabled)
+        trayPersistenceController?.isEnabled = enabled
+    }
+
     private func refreshTouchBar() {
-        guard !isPaused else {
-            _ = touchBarController.setEnabled(false)
-            return
-        }
-        _ = touchBarController.setEnabled(true)
+        syncTouchBarEnabled()
+        guard !isPaused, touchBarAvailability.canPresent else { return }
 
         let selectedSession = tracker.focusedSession
         let selectedApproval = tracker.approvalSession
@@ -231,10 +256,26 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             return .sessions
         }
         let devinSource = sources.compactMap { $0 as? DevinTerminalSessionSource }.first
-        if devinSource?.lastScanHadInteractiveProcess == false {
-            return .devinNotFound
+        if devinSource?.lastScanHadInteractiveProcess == true {
+            return .empty
         }
-        return .empty
+        if !devinCLIInstalled {
+            return .devinNotInstalled
+        }
+        return .devinNotFound
+    }
+
+    private func shellSnapshot() -> ShellSnapshot {
+        let devinSource = sources.compactMap { $0 as? DevinTerminalSessionSource }.first
+        return ShellSnapshot(
+            isPaused: isPaused,
+            accessibilityTrusted: accessibilityTrusted,
+            permissionMessage: permissionMessage,
+            sessionCount: tracker.sessions.count,
+            devinCLIInstalled: devinCLIInstalled,
+            devinProcessSeen: devinSource?.lastScanHadInteractiveProcess == true,
+            touchBar: touchBarAvailability
+        )
     }
 
     private func setUpMenuBarItem() {
@@ -243,30 +284,27 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         updateMenuState()
     }
 
-    private func menuSymbolName() -> String {
-        if permissionMessage != nil { return "xmark.octagon" }
-        if tracker.sessions.contains(where: { $0.state == .waitingApproval }) { return "exclamationmark.triangle" }
-        if tracker.sessions.contains(where: { $0.state == .working }) { return "waveform" }
-        return "circle.hexagongrid"
-    }
-
     private func rebuildMenu() {
+        let snapshot = shellSnapshot()
         let menu = NSMenu()
-        let statusTitle: String
-        if isPaused {
-            statusTitle = "AgenticBAR paused"
-        } else if !accessibilityTrusted {
-            statusTitle = "Accessibility permission needed"
-        } else if let permissionMessage {
-            statusTitle = permissionMessage
-        } else if tracker.sessions.isEmpty {
-            statusTitle = "Watching for Devin sessions"
-        } else {
-            statusTitle = tracker.sessions.count == 1 ? "1 Devin session" : "\(tracker.sessions.count) Devin sessions"
-        }
-        let status = NSMenuItem(title: statusTitle, action: nil, keyEquivalent: "")
+        let status = NSMenuItem(title: ShellCopy.statusTitle(for: snapshot), action: nil, keyEquivalent: "")
         status.isEnabled = false
         menu.addItem(status)
+
+        if let detail = ShellCopy.touchBarDetail(for: snapshot) {
+            let detailItem = NSMenuItem(title: detail, action: nil, keyEquivalent: "")
+            detailItem.isEnabled = false
+            menu.addItem(detailItem)
+        }
+        if ShellCopy.showsAccessibilityAction(for: snapshot) {
+            let allow = NSMenuItem(
+                title: "Enable approval keys…",
+                action: #selector(requestAccessibility),
+                keyEquivalent: ""
+            )
+            allow.target = self
+            menu.addItem(allow)
+        }
 
         let stats = SessionStatsPlanner.summary(
             sessions: tracker.sessions,
@@ -274,22 +312,25 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             selectedSession: tracker.focusedSession,
             now: Date()
         )
-        let statsItem = NSMenuItem(title: TouchBarAppearancePlanner.statsText(summary: stats), action: nil, keyEquivalent: "")
-        statsItem.isEnabled = false
-        menu.addItem(statsItem)
+        if snapshot.sessionCount > 0 || stats.doneToday > 0 || stats.totalActiveSeconds >= 60 {
+            let statsItem = NSMenuItem(title: TouchBarAppearancePlanner.statsText(summary: stats), action: nil, keyEquivalent: "")
+            statsItem.isEnabled = false
+            menu.addItem(statsItem)
+        }
         menu.addItem(.separator())
 
-        for session in tracker.sessions.prefix(5) {
-            let title = "\(TouchBarAppearancePlanner.longStateName(for: session.state)) — \(session.taskName) · \(TouchBarAppearancePlanner.compactElapsed(session.elapsedSeconds))"
-            let item = NSMenuItem(title: title, action: #selector(sessionMenuItemClicked(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = session.id
-            menu.addItem(item)
+        for session in tracker.sessions.prefix(8) {
+            menu.addItem(menuItem(for: session))
         }
         if !tracker.sessions.isEmpty { menu.addItem(.separator()) }
 
-        let openTouchBar = NSMenuItem(title: "Open on Touch Bar", action: #selector(openOnTouchBar), keyEquivalent: "")
+        let openTouchBar = NSMenuItem(
+            title: "Open on Touch Bar",
+            action: #selector(openOnTouchBar),
+            keyEquivalent: ""
+        )
         openTouchBar.target = self
+        openTouchBar.isEnabled = ShellCopy.openTouchBarEnabled(for: snapshot)
         menu.addItem(openTouchBar)
 
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
@@ -299,6 +340,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let about = NSMenuItem(title: "About AgenticBAR", action: #selector(openAbout), keyEquivalent: "")
         about.target = self
         menu.addItem(about)
+        let version = NSMenuItem(title: "Version \(appVersion)", action: nil, keyEquivalent: "")
+        version.isEnabled = false
+        menu.addItem(version)
         menu.addItem(.separator())
 
         let pause = NSMenuItem(title: isPaused ? "Resume" : "Pause", action: #selector(togglePause), keyEquivalent: "")
@@ -321,11 +365,50 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem?.menu = menu
     }
 
-    private func updateMenuState() {
-        if let image = NSImage(systemSymbolName: menuSymbolName(), accessibilityDescription: "AgenticBAR") {
-            image.isTemplate = true
-            statusItem?.button?.image = image
+    private func menuItem(for session: AgentSession) -> NSMenuItem {
+        let title = "\(TouchBarAppearancePlanner.longStateName(for: session.state)) — \(session.taskName) · \(TouchBarAppearancePlanner.compactElapsed(session.elapsedSeconds))"
+        guard session.state == .waitingApproval else {
+            let item = NSMenuItem(title: title, action: #selector(sessionMenuItemClicked(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = SessionMenuToken(sessionID: session.id, approval: nil)
+            return item
         }
+
+        let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        submenu.addItem(actionItem(title: "Open Terminal", sessionID: session.id, approval: nil))
+        submenu.addItem(actionItem(title: "Allow", sessionID: session.id, approval: .allowOnce))
+        submenu.addItem(actionItem(title: "Always Allow", sessionID: session.id, approval: .alwaysAllow))
+        submenu.addItem(actionItem(title: "Reject", sessionID: session.id, approval: .reject))
+        parent.submenu = submenu
+        return parent
+    }
+
+    private func actionItem(title: String, sessionID: String, approval: ApprovalAction?) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: #selector(sessionMenuItemClicked(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = SessionMenuToken(sessionID: sessionID, approval: approval)
+        return item
+    }
+
+    private var appVersion: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        if let version, !version.isEmpty, version != "1.0" { return version }
+        return "1.0.0"
+    }
+
+    private func updateMenuState() {
+        let attention = permissionMessage == nil && tracker.sessions.contains { $0.state == .waitingApproval }
+        let error = permissionMessage != nil
+        let imageState = error ? "error" : (attention ? "attention" : "normal")
+        if imageState != menuImageState {
+            menuImageState = imageState
+            if let image = MenuBarArtwork.image(attention: attention, error: error) {
+                image.isTemplate = true
+                statusItem?.button?.image = image
+            }
+        }
+        let snapshot = shellSnapshot()
         let stats = SessionStatsPlanner.summary(
             sessions: tracker.sessions,
             completions: tracker.completionEvents,
@@ -333,13 +416,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             now: Date()
         )
         let fingerprint = [
-            isPaused ? "paused" : "running",
-            accessibilityTrusted ? "trusted" : "untrusted",
-            permissionMessage ?? "ok",
-            menuSymbolName(),
+            ShellCopy.statusTitle(for: snapshot),
+            ShellCopy.touchBarDetail(for: snapshot) ?? "",
+            ShellCopy.showsAccessibilityAction(for: snapshot) ? "a11y" : "trusted",
+            attention ? "attention" : (error ? "error" : "normal"),
             TouchBarAppearancePlanner.statsText(summary: stats),
             tracker.sessions.map { "\($0.id)|\($0.taskName)|\($0.state.rawValue)|\(TouchBarAppearancePlanner.compactElapsed($0.elapsedSeconds))" }.joined(separator: ";"),
-            LoginItemController.isEnabled ? "login" : "nologin"
+            LoginItemController.isEnabled ? "login" : "nologin",
+            appVersion
         ].joined(separator: "|")
         if fingerprint != menuFingerprint {
             menuFingerprint = fingerprint
@@ -359,27 +443,38 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openOnTouchBar() {
-        guard !isPaused else { return }
+        guard ShellCopy.openTouchBarEnabled(for: shellSnapshot()) else { return }
         _ = touchBarController.setEnabled(true)
         touchBarController.expandExpandedBar()
     }
 
     @objc private func sessionMenuItemClicked(_ sender: NSMenuItem) {
-        guard let sessionID = sender.representedObject as? String,
-              let session = tracker.session(id: sessionID) else { return }
-        performOnSource(for: session) { source in
-            try source.activate(session: session)
+        guard let token = sender.representedObject as? SessionMenuToken,
+              let session = tracker.session(id: token.sessionID) else { return }
+        if let approval = token.approval {
+            sendApproval(approval, to: session)
+        } else {
+            activate(session)
         }
+    }
+
+    @objc private func requestAccessibility() {
+        accessibilityTrusted = KeySender.ensureTrusted()
+        updateMenuState()
     }
 
     @objc private func openSettings() {
         let controller = SettingsWindowController(
             config: config,
-            launchAtLogin: LoginItemController.isEnabled
+            launchAtLogin: LoginItemController.isEnabled,
+            touchBarDetail: ShellCopy.touchBarDetail(for: shellSnapshot())
         ) { [weak self] newConfig, launchAtLogin in
             guard let self else { return }
-            self.config = newConfig.normalized()
+            let normalized = newConfig.normalized()
+            let hotKeyChanged = normalized.openTouchBarHotKey != self.config.openTouchBarHotKey
+            self.config = normalized
             self.configStore.save(self.config)
+            if hotKeyChanged { self.setUpGlobalHotKey() }
             do { try LoginItemController.setEnabled(launchAtLogin) } catch {
                 NSLog("AgenticBAR: launch-at-login change failed — \(error.localizedDescription)")
             }
@@ -397,7 +492,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func togglePause() {
         isPaused.toggle()
-        trayPersistenceController?.isEnabled = !isPaused
         refreshTouchBar()
         updateMenuState()
     }
@@ -413,5 +507,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openConfigFolder() {
         NSWorkspace.shared.open(configStore.fileURL.deletingLastPathComponent())
+    }
+}
+
+private final class SessionMenuToken: NSObject {
+    let sessionID: String
+    let approval: ApprovalAction?
+
+    init(sessionID: String, approval: ApprovalAction?) {
+        self.sessionID = sessionID
+        self.approval = approval
     }
 }
