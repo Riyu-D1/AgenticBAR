@@ -36,7 +36,10 @@ A third-party Control Strip item on this hardware does not expand an
 is the one that actually opens. The real brightness, volume, mute, and Siri
 controls stay where macOS put them.
 
-`TouchBarHardware` checks for a `DFRDisplay` or `AppleDFRDisplay` service. Macs
+`TouchBarHardware` recognizes a Touch Bar display class, the `backlight-dfr`
+registry name, or an Apple HID device whose product is a Touch Bar (on macOS
+15, T2 Macs publish "Touch Bar Backlight" and do not publish `DFRDisplay`).
+A trackpad or keyboard alone does not count. Macs
 without a Touch Bar never register a tray item. `ctrl+opt+D` is registered
 only when a Touch Bar can be driven. The menu item Open on Touch Bar is
 disabled otherwise, and the menu says why.

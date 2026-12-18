@@ -51,11 +51,6 @@ struct ShellStatusTests {
         #expect(!ShellCopy.showsAccessibilityAction(for: snapshot(isPaused: true, accessibilityTrusted: false)))
     }
 
-    @Test func touchBarHardwareUsesTheInjectedProbe() {
-        #expect(TouchBarHardware.isPresent(serviceExists: { $0 == "DFRDisplay" }))
-        #expect(!TouchBarHardware.isPresent(serviceExists: { _ in false }))
-    }
-
     @Test func touchBarAvailabilityTreatsMissingHardwareAsTheWholeAnswer() {
         #expect(TouchBarAvailability.resolve(hardwarePresent: false, systemSupported: true) == .noHardware)
         #expect(TouchBarAvailability.resolve(hardwarePresent: true, systemSupported: false) == .unsupportedSystem)

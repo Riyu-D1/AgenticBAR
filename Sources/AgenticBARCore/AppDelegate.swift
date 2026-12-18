@@ -394,7 +394,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var appVersion: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         if let version, !version.isEmpty, version != "1.0" { return version }
-        return "1.0.0"
+        return "1.0.1"
     }
 
     private func updateMenuState() {
@@ -405,6 +405,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             menuImageState = imageState
             if let image = MenuBarArtwork.image(attention: attention, error: error) {
                 image.isTemplate = true
+                statusItem?.button?.imagePosition = .imageOnly
+                statusItem?.button?.imageScaling = .scaleProportionallyDown
                 statusItem?.button?.image = image
             }
         }
