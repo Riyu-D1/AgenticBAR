@@ -4,7 +4,11 @@ import IOKit
 /// Detects a built-in Touch Bar. Menu-bar behavior does not depend on this;
 /// the Control Strip UI is skipped when the hardware is absent.
 public enum TouchBarHardware {
-    public static func isPresent(serviceExists: (String) -> Bool = IOServiceProbe.exists) -> Bool {
+    public static func isPresent() -> Bool {
+        isPresent(serviceExists: IOServiceProbe.exists)
+    }
+
+    public static func isPresent(serviceExists: (String) -> Bool) -> Bool {
         serviceExists("DFRDisplay") || serviceExists("AppleDFRDisplay")
     }
 }
