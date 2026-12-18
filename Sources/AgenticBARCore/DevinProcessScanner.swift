@@ -1,11 +1,11 @@
 import Foundation
 
 public struct DevinProcessMetadata: Equatable {
-    public let elapsedSeconds: TimeInterval?
+    public let pid: Int?
     public let modelName: String?
 
-    public init(elapsedSeconds: TimeInterval? = nil, modelName: String? = nil) {
-        self.elapsedSeconds = elapsedSeconds
+    public init(pid: Int? = nil, modelName: String? = nil) {
+        self.pid = pid
         self.modelName = modelName
     }
 }
@@ -14,6 +14,7 @@ public struct DevinProcessScan: Equatable {
     public let interactiveCount: Int
     public let interactiveTTYs: Set<String>
     public let metadataByTTY: [String: DevinProcessMetadata]
+    public let interactiveProcessKeys: Set<String>
 
     public init(interactiveCount: Int,
                 interactiveTTYs: Set<String>,
@@ -21,6 +22,9 @@ public struct DevinProcessScan: Equatable {
         self.interactiveCount = interactiveCount
         self.interactiveTTYs = interactiveTTYs
         self.metadataByTTY = metadataByTTY
+        self.interactiveProcessKeys = Set(metadataByTTY.compactMap { tty, metadata in
+            metadata.pid.map { DevinProcessScanner.processKey(pid: $0, tty: tty) }
+        })
     }
 
     public var hasInteractiveDevinProcess: Bool {
@@ -61,7 +65,6 @@ public struct DevinProcessScanner {
             let parts = line.split(separator: " ", maxSplits: 4, omittingEmptySubsequences: true)
 
             let tty: String
-            let elapsedSeconds: TimeInterval?
             let commandName: String
             let args: String
 
@@ -71,7 +74,6 @@ public struct DevinProcessScanner {
             if parseElapsedSeconds(String(parts[2])) != nil {
                 // pid tty etime ucomm args (the shape requested by scan()).
                 guard parts.count == 5 else { continue }
-                elapsedSeconds = parseElapsedSeconds(String(parts[2]))
                 commandName = String(parts[3])
                 args = String(parts[4])
             } else {
@@ -79,7 +81,6 @@ public struct DevinProcessScanner {
                 // forgiving when tests or a downstream caller fixture predate etime.
                 // Swift's maxSplits is a split count, so an old-shape args string
                 // with spaces may occupy both parts[3] and parts[4].
-                elapsedSeconds = nil
                 commandName = String(parts[2])
                 args = parts.count == 5
                     ? String(parts[3]) + " " + String(parts[4])
@@ -93,7 +94,7 @@ public struct DevinProcessScanner {
             let deviceTTY = "/dev/" + tty
             ttys.insert(deviceTTY)
             metadataByTTY[deviceTTY] = DevinProcessMetadata(
-                elapsedSeconds: elapsedSeconds,
+                pid: Int(parts[0]),
                 modelName: parseModelName(fromArguments: args)
             )
         }
@@ -122,6 +123,10 @@ public struct DevinProcessScanner {
             if token == "-p" || token == "--print" { return false }
         }
         return true
+    }
+
+    public static func processKey(pid: Int, tty: String) -> String {
+        "pid\(pid)\(tty.replacingOccurrences(of: "/dev/", with: "@"))"
     }
 
     public static func parseModelName(fromArguments args: String) -> String? {

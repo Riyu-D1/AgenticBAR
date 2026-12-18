@@ -36,7 +36,7 @@ struct DevinProcessScannerTests {
         #expect(scan.interactiveTTYs.isEmpty)
     }
 
-    @Test func extractsElapsedTimeAndModelByTTY() {
+    @Test func extractsPidAndModelByTTYButNeverProcessAgeAsWorkingTime() {
         let output = """
          7952 ttys100 12:34 devin            devin --model swe-2.1-max -- Read the task file
          81975 ttys102 1-02:03:04 devin       devin --model=opus --cloud
@@ -44,10 +44,16 @@ struct DevinProcessScannerTests {
 
         let scan = DevinProcessScanner.parse(psOutput: output)
 
-        #expect(scan.metadataByTTY["/dev/ttys100"]?.elapsedSeconds == 754)
+        // ps etime is process wall-clock age, not work time. The scanner must
+        // not surface it as session metadata at all.
+        #expect(scan.metadataByTTY["/dev/ttys100"]?.pid == 7952)
         #expect(scan.metadataByTTY["/dev/ttys100"]?.modelName == "swe-2.1-max")
-        #expect(scan.metadataByTTY["/dev/ttys102"]?.elapsedSeconds == 93_784)
+        #expect(scan.metadataByTTY["/dev/ttys102"]?.pid == 81975)
         #expect(scan.metadataByTTY["/dev/ttys102"]?.modelName == "opus")
+        #expect(scan.interactiveProcessKeys == [
+            DevinProcessScanner.processKey(pid: 7952, tty: "/dev/ttys100"),
+            DevinProcessScanner.processKey(pid: 81975, tty: "/dev/ttys102")
+        ])
     }
 
     @Test func elapsedTimeParserSupportsPsShapes() {

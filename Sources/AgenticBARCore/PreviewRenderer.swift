@@ -13,8 +13,8 @@ public enum PreviewRenderError: Error, CustomStringConvertible {
 }
 
 /// Offscreen renders of the same control factories used by the live Touch
-/// Bar. The system-owned close button is represented with a native xmark
-/// button for layout only; AgenticBAR does not install that button itself.
+/// Bar. The manual layout mirrors the system-modal ordering closely enough to
+/// review spacing, truncation, states, and typography without private APIs.
 public struct PreviewRenderer {
     public static let touchBarPointSize = NSSize(width: 1085, height: 30)
     public static let touchBarPixelSize = NSSize(width: 2170, height: 60)
@@ -30,20 +30,29 @@ public struct PreviewRenderer {
         for (name, appearance) in [
             ("tray-idle", TouchBarAppearancePlanner.trayAppearance(sessions: [], reduceMotion: false)),
             ("tray-working", TouchBarAppearancePlanner.trayAppearance(sessions: [PreviewFixtures.workingSession], reduceMotion: true)),
-            ("tray-approval", TouchBarAppearancePlanner.trayAppearance(sessions: [PreviewFixtures.approvalSession], reduceMotion: false)),
-            ("tray-multi", TouchBarAppearancePlanner.trayAppearance(sessions: PreviewFixtures.threeSessions, reduceMotion: true))
+            ("tray-approval", TouchBarAppearancePlanner.trayAppearance(sessions: [PreviewFixtures.approvalSession], reduceMotion: true)),
+            ("tray-multi", TouchBarAppearancePlanner.trayAppearance(sessions: PreviewFixtures.threeSessions, reduceMotion: true)),
+            ("tray-done", TouchBarAppearancePlanner.trayAppearance(sessions: [PreviewFixtures.doneSession], reduceMotion: true))
         ] {
             let url = directory.appendingPathComponent("\(name).png")
             try renderTrayButton(appearance: appearance, to: url)
             written.append(url)
         }
 
-        for (name, sessions, approval) in [
-            ("expanded-one-session", [PreviewFixtures.approvalSession], PreviewFixtures.approvalSession),
-            ("expanded-three-sessions", PreviewFixtures.threeSessions, nil)
-        ] {
+        let oneStats = PreviewFixtures.stats(for: [PreviewFixtures.approvalSession])
+        let threeStats = PreviewFixtures.stats(for: PreviewFixtures.threeSessions)
+        let expandedRenders: [(String, ExpandedPreviewKind)] = [
+            ("expanded-list-one-session", .list(sessions: [PreviewFixtures.approvalSession], stats: oneStats)),
+            ("expanded-list-three-sessions", .list(sessions: PreviewFixtures.threeSessions, stats: threeStats)),
+            ("expanded-stats", .list(sessions: PreviewFixtures.threeSessions, stats: threeStats)),
+            ("expanded-detail", .detail(session: PreviewFixtures.detailSession, showsApproval: true)),
+            ("expanded-empty", .message(.empty)),
+            ("expanded-devin-not-found", .message(.devinNotFound)),
+            ("expanded-error", .message(.error("Terminal Automation permission needed")))
+        ]
+        for (name, kind) in expandedRenders {
             let url = directory.appendingPathComponent("\(name).png")
-            try renderExpanded(sessions: sessions, approvalSession: approval, to: url)
+            try renderExpanded(kind, to: url)
             written.append(url)
         }
         return written
@@ -60,53 +69,77 @@ public struct PreviewRenderer {
         try writePNG(bitmap: bitmap, to: url)
     }
 
-    public func renderExpanded(sessions: [AgentSession],
-                               approvalSession: AgentSession?,
-                               to url: URL) throws {
+    public enum ExpandedPreviewKind {
+        case list(sessions: [AgentSession], stats: SessionStatsSummary)
+        case detail(session: AgentSession, showsApproval: Bool)
+        case message(ExpandedContentStatus)
+    }
+
+    public func renderExpanded(_ kind: ExpandedPreviewKind, to url: URL) throws {
         let scene = PreviewScene(frame: NSRect(origin: .zero, size: Self.touchBarPointSize))
-        let selectedID = approvalSession?.id ?? sessions.first?.id
+        let isDetail: Bool
+        if case .detail = kind { isDetail = true } else { isDetail = false }
+        let navigation = ExpandedControlFactory.makeNavigationButton(isDetail: isDetail, target: nil, action: nil)
+        navigation.frame = NSRect(x: 8, y: 3, width: 38, height: 24)
+        scene.addSubview(navigation)
 
-        let close = ExpandedControlFactory.makePreviewCloseButton(target: nil, action: nil)
-        close.frame = NSRect(x: 8, y: 3, width: 48, height: 24)
-        scene.addSubview(close)
+        switch kind {
+        case .list(let sessions, let stats):
+            let statsText = TouchBarAppearancePlanner.statsText(summary: stats, compact: true)
+            let measured = ExpandedTouchBarController.measureStatsTextWidth(statsText)
+            let layout = TouchBarLayoutPlanner.listLayout(measuredStatsTextWidth: measured)
+            let viewport = NSView(frame: NSRect(x: 88, y: 0, width: layout.scrubberWidth, height: 30))
+            viewport.wantsLayer = true
+            viewport.layer?.masksToBounds = true
+            scene.addSubview(viewport)
 
-        var x: CGFloat = 66
-        let sessionControl = ExpandedControlFactory.makeSessionControl(
-            sessions: sessions,
-            selectedSessionID: selectedID,
-            target: nil,
-            action: nil
-        )
-        let fittingWidth = sessionControl.fittingSize.width
-        let fallbackWidth: CGFloat = sessions.count > 1 ? 620 : 360
-        let maximumWidth: CGFloat = sessions.count > 1 ? 720 : 430
-        let sessionWidth = min(max(fittingWidth, 120, fallbackWidth), maximumWidth)
-        sessionControl.frame = NSRect(x: x, y: 3, width: sessionWidth, height: 24)
-        scene.addSubview(sessionControl)
-        x += sessionWidth + 10
-
-        let buttonHeight: CGFloat = 24
-        let approvalWidths: [ApprovalAction: CGFloat] = [.allowOnce: 78, .alwaysAllow: 86, .reject: 78]
-        let approvalSpacing: CGFloat = 8
-        let approvalTotal = approvalSession == nil ? 0 : approvalWidths.values.reduce(0, +) + approvalSpacing * 2
-        let rightEdge = Self.touchBarPointSize.width - 10 - approvalTotal - (approvalSession == nil ? 0 : 10)
-
-        let selected = sessions.first { $0.id == selectedID } ?? sessions.first
-        let stats = ExpandedControlFactory.makeStatsLabel(
-            text: TouchBarAppearancePlanner.statsText(sessions: sessions, selectedSession: selected)
-        )
-        let statsWidth = min(stats.fittingSize.width, max(160, rightEdge - x - 8))
-        stats.frame = NSRect(x: x, y: 6, width: statsWidth, height: 18)
-        scene.addSubview(stats)
-
-        if approvalSession != nil {
-            var approvalX = Self.touchBarPointSize.width - 10 - approvalTotal
-            for action in [ApprovalAction.allowOnce, .alwaysAllow, .reject] {
-                let button = ExpandedControlFactory.makeApprovalButton(action: action, target: nil, action: nil)
-                button.frame = NSRect(x: approvalX, y: 3, width: approvalWidths[action] ?? 80, height: buttonHeight)
-                scene.addSubview(button)
-                approvalX += (approvalWidths[action] ?? 80) + approvalSpacing
+            var x: CGFloat = 0
+            for session in sessions {
+                let row = SessionScrubberItemView(frame: NSRect(
+                    x: x,
+                    y: 0,
+                    width: TouchBarLayoutPlanner.sessionRowWidth,
+                    height: TouchBarLayoutPlanner.sessionRowHeight
+                ))
+                row.update(
+                    session: session,
+                    displayElapsedSeconds: session.elapsedSeconds,
+                    isFocused: session.id == sessions.first?.id
+                )
+                viewport.addSubview(row)
+                x += TouchBarLayoutPlanner.sessionRowWidth + TouchBarLayoutPlanner.sessionRowSpacing
             }
+            viewport.layoutSubtreeIfNeeded()
+            let statsLabel = ExpandedControlFactory.makeStatsLabel(text: statsText)
+            statsLabel.frame = NSRect(x: 1085 - layout.statsWidth - 8, y: 6, width: layout.statsWidth, height: 18)
+            scene.addSubview(statsLabel)
+
+        case .detail(let session, let showsApproval):
+            let statsText = TouchBarAppearancePlanner.statsText(summary: PreviewFixtures.stats(for: [session]), compact: true)
+            let measured = ExpandedTouchBarController.measureStatsTextWidth(statsText)
+            let layout = TouchBarLayoutPlanner.detailLayout(measuredStatsTextWidth: measured)
+            let detail = SessionDetailView(
+                session: session,
+                displayElapsedSeconds: session.elapsedSeconds,
+                showsApproval: showsApproval,
+                openTarget: nil,
+                openAction: nil,
+                approvalTarget: nil,
+                approvalAction: nil,
+                width: layout.detailWidth
+            )
+            detail.frame = NSRect(x: 56, y: 1, width: layout.detailWidth, height: 28)
+            scene.addSubview(detail)
+            detail.needsLayout = true
+            detail.layoutSubtreeIfNeeded()
+            let statsLabel = ExpandedControlFactory.makeStatsLabel(text: statsText)
+            statsLabel.frame = NSRect(x: 1085 - layout.statsWidth - 8, y: 6, width: layout.statsWidth, height: 18)
+            scene.addSubview(statsLabel)
+
+        case .message(let status):
+            let label = ExpandedControlFactory.makeMessageLabel(text: status.message)
+            label.frame = NSRect(x: 90, y: 6, width: 840, height: 18)
+            scene.addSubview(label)
         }
 
         let bitmap = try renderBitmap(scene: scene, pixelSize: Self.touchBarPixelSize)
@@ -171,7 +204,8 @@ public enum PreviewFixtures {
         state: .waitingApproval,
         window: 12,
         elapsedSeconds: 754,
-        modelName: "swe-2.1-max"
+        modelName: "swe-2.1-max",
+        activity: "Waiting to run tests"
     )
 
     public static let workingSession = session(
@@ -180,7 +214,28 @@ public enum PreviewFixtures {
         state: .working,
         window: 10,
         elapsedSeconds: 1_830,
-        modelName: "swe-2.1-max"
+        modelName: "swe-2.1-max",
+        activity: "Running tools"
+    )
+
+    public static let doneSession = session(
+        id: "fixture-docs",
+        task: "Refresh user guide",
+        state: .done,
+        window: 30,
+        elapsedSeconds: 2_760,
+        modelName: "swe-2.1-max",
+        activity: "Finished documentation pass"
+    )
+
+    public static let detailSession = session(
+        id: "fixture-detail",
+        task: "Stabilize the migration test suite",
+        state: .waitingApproval,
+        window: 12,
+        elapsedSeconds: 754,
+        modelName: "swe-2.1-max",
+        activity: "Waiting to run migration tests"
     )
 
     public static let threeSessions = [
@@ -191,24 +246,111 @@ public enum PreviewFixtures {
             state: .idle,
             window: 20,
             elapsedSeconds: 514,
-            modelName: "sonnet"
+            modelName: "sonnet",
+            activity: "Ready for input"
         ),
-        session(
-            id: "fixture-docs",
-            task: "Refresh user guide",
-            state: .done,
-            window: 30,
-            elapsedSeconds: 2_760,
-            modelName: "swe-2.1-max"
-        )
+        doneSession
     ]
+
+    public static func stats(for sessions: [AgentSession]) -> SessionStatsSummary {
+        SessionStatsPlanner.summary(
+            sessions: sessions,
+            completions: [SessionCompletion(sessionID: doneSession.id, finishedAt: Date())],
+            selectedSession: sessions.first,
+            now: Date()
+        )
+    }
+
+    // Hardware-QA fixtures use deliberately generic task names, opaque fixture
+    // ids, no ttys and no machine paths. The three required edge times are
+    // exactly 59m, 1h03m and 12h40m.
+    public static let qaWorking59 = session(
+        id: "qa-working-59m",
+        task: "Validate distributed cache failover behavior across a deliberately long session title",
+        state: .working,
+        window: 1,
+        elapsedSeconds: 3_540,
+        modelName: "SWE-2.1 Max",
+        activity: "Running integration tests"
+    )
+
+    public static let qaWaiting1h03 = session(
+        id: "qa-waiting-1h03m",
+        task: "Review migration approval",
+        state: .waitingApproval,
+        window: 2,
+        elapsedSeconds: 3_780,
+        modelName: "SWE-2.1 Max",
+        activity: "Waiting for approval to apply the migration patch"
+    )
+
+    public static let qaIdle12h40 = session(
+        id: "qa-idle-12h40m",
+        task: "Explore follow-up telemetry checks with a long idle session title",
+        state: .idle,
+        window: 3,
+        elapsedSeconds: 45_600,
+        modelName: "SWE-2.1 Max",
+        activity: "Ready for input"
+    )
+
+    public static let qaDone = session(
+        id: "qa-finished",
+        task: "Finished release notes",
+        state: .done,
+        window: 4,
+        elapsedSeconds: 5_400,
+        modelName: "SWE-2.1 Max",
+        activity: "Finished release-note validation"
+    )
+
+    public static let qaError = session(
+        id: "qa-error",
+        task: "Recover failed snapshot",
+        state: .error,
+        window: 5,
+        elapsedSeconds: 1_200,
+        modelName: "SWE-2.1 Max",
+        activity: "Snapshot validation failed"
+    )
+
+    public static let qaWorkingExtra = session(
+        id: "qa-working-extra",
+        task: "Measure startup regression",
+        state: .working,
+        window: 6,
+        elapsedSeconds: 720,
+        modelName: "SWE-2.1 Max",
+        activity: "Measuring startup timing"
+    )
+
+    public static let qaOneSession = [qaWorking59]
+    public static let qaThreeSessions = [qaWorking59, qaWaiting1h03, qaIdle12h40]
+    public static let qaSixSessions = [
+        qaWorking59,
+        qaWaiting1h03,
+        qaIdle12h40,
+        qaDone,
+        qaError,
+        qaWorkingExtra
+    ]
+
+    public static func qaStats(for sessions: [AgentSession]) -> SessionStatsSummary {
+        SessionStatsPlanner.summary(
+            sessions: sessions,
+            completions: [SessionCompletion(sessionID: qaDone.id, finishedAt: Date())],
+            selectedSession: sessions.first,
+            now: Date()
+        )
+    }
 
     private static func session(id: String,
                                 task: String,
                                 state: SessionState,
                                 window: Int,
                                 elapsedSeconds: TimeInterval,
-                                modelName: String?) -> AgentSession {
+                                modelName: String?,
+                                activity: String) -> AgentSession {
         AgentSession(
             id: id,
             sourceName: "preview-fixture",
@@ -217,7 +359,14 @@ public enum PreviewFixtures {
             windowID: window,
             tty: nil,
             elapsedSeconds: elapsedSeconds,
-            modelName: modelName
+            timeSource: .workingClock,
+            processKey: "fixture-\(id)",
+            modelName: modelName == "swe-2.1-max" ? "SWE-2.1 Max" : modelName,
+            permissionMode: "bypass",
+            contextTokensUsed: 174_000,
+            contextTokenLimit: 262_000,
+            contextUsagePercent: 66,
+            lastActivity: activity
         )
     }
 }

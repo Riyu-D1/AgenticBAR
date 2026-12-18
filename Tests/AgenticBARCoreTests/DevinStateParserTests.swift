@@ -96,3 +96,22 @@ struct DevinStateParserTests {
         #expect(DevinStateParser.parse(visibleBuffer: buffer) == .idle)
     }
 }
+
+
+extension DevinStateParserTests {
+    @Test func lastActivityUsesLatestMeaningfulStepAndIgnoresChrome() {
+        let buffer = """
+         ✓ Ran command · Exited with code 0
+         ⏺ Read shell output
+        ───────────────────────────── Example task ─
+        ❭ Guide Devin while it works
+        SWE-2.1 Low                             Context: 41%
+        """
+
+        #expect(DevinStateParser.lastActivity(visibleBuffer: buffer) == "⏺ Read shell output")
+    }
+
+    @Test func explicitErrorLineMapsToErrorState() {
+        #expect(DevinStateParser.parse(visibleBuffer: "Error: terminal command failed") == .error)
+    }
+}

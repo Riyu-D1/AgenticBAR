@@ -16,8 +16,10 @@ public enum TrayButtonFactory {
         )
         let button = NSButton(image: image(for: initialAppearance), target: target, action: action)
         button.imagePosition = .imageOnly
-        button.widthAnchor.constraint(equalToConstant: buttonSize.width).isActive = true
-        button.heightAnchor.constraint(equalToConstant: buttonSize.height).isActive = true
+        // Control Strip owns the item width and imposes its own leading and
+        // trailing constraints. A fixed-width constraint here was not a larger
+        // hit target; it only produced an unavoidable Auto Layout conflict
+        // that AppKit resolved by breaking our width constraint.
         button.setAccessibilityLabel("Devin")
         return button
     }

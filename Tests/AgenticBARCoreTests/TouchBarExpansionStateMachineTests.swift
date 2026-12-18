@@ -24,6 +24,46 @@ struct TouchBarExpansionStateMachineTests {
         #expect(machine.closesAt == nil)
     }
 
+
+    @Test func sessionTapDrillsIntoDetailAndBackReturnsToList() {
+        let start = Date(timeIntervalSince1970: 100)
+        var machine = TouchBarExpansionStateMachine()
+        machine.expand(now: start, timeout: 8)
+
+        machine.drillIntoSession("session-one", now: start.addingTimeInterval(2))
+        #expect(machine.page == .detail(sessionID: "session-one"))
+        #expect(machine.closesAt == start.addingTimeInterval(10))
+
+        machine.backToList(now: start.addingTimeInterval(4))
+        #expect(machine.page == .list)
+        #expect(machine.closesAt == start.addingTimeInterval(12))
+        #expect(machine.isExpanded)
+    }
+
+    @Test func navigationResetsIdleDeadlineWithoutClosing() {
+        let start = Date(timeIntervalSince1970: 100)
+        var machine = TouchBarExpansionStateMachine()
+        machine.expand(now: start, timeout: 8)
+
+        machine.noteInteraction(now: start.addingTimeInterval(7))
+
+        #expect(machine.isExpanded)
+        #expect(machine.closesAt == start.addingTimeInterval(15))
+    }
+
+    @Test func waitingApprovalPausesAutoCollapse() {
+        let start = Date(timeIntervalSince1970: 100)
+        var machine = TouchBarExpansionStateMachine()
+        machine.expand(now: start, timeout: 8)
+
+        let pausedTimeout = machine.handleTimeout(now: start.addingTimeInterval(9), isPaused: true)
+        #expect(!pausedTimeout)
+        #expect(machine.isExpanded)
+        let activeTimeout = machine.handleTimeout(now: start.addingTimeInterval(9), isPaused: false)
+        #expect(activeTimeout)
+        #expect(!machine.isExpanded)
+    }
+
     @Test func timeoutCollapsesOnlyAtTheDeadline() {
         let start = Date(timeIntervalSince1970: 100)
         var machine = TouchBarExpansionStateMachine()
