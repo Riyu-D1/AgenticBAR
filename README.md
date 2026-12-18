@@ -41,11 +41,11 @@ the menu bar, including approval actions.
 
 You do not need Xcode or a Swift toolchain.
 
-1. Download `AgenticBAR-1.0.0-macOS.zip` from the latest successful
+1. Download `AgenticBAR-1.0.1-macOS.zip` from the latest successful
    [macOS workflow](https://github.com/Riyu-D1/AgenticBAR/actions/workflows/macos.yml)
    on `main`. Open the run, download the **AgenticBAR-macOS** artifact, and
    unzip it. GitHub wraps artifacts, so the file you want is the inner
-   `AgenticBAR-1.0.0-macOS.zip`.
+   `AgenticBAR-1.0.1-macOS.zip`.
 2. Unzip that inner archive. It contains `AgenticBAR.app` and `Install.txt`.
 3. Drag `AgenticBAR.app` into your **Applications** folder. Do not launch it
    from Downloads or from the zip.
@@ -178,7 +178,7 @@ make test
 make dist
 ```
 
-`make dist` writes `dist/AgenticBAR-1.0.0-macOS.zip`. That zip is unsigned, on
+`make dist` writes `dist/AgenticBAR-1.0.1-macOS.zip`. That zip is unsigned, on
 purpose, so another Mac does not treat a machine-local signature as a damaged
 app. `make install` puts an ad-hoc signed copy in `~/Applications` for the Mac
 you built on.

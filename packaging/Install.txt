@@ -1,4 +1,4 @@
-AgenticBAR 1.0.0 for macOS
+AgenticBAR 1.0.1 for macOS
 
 AgenticBAR shows Devin sessions in the menu bar and, on a MacBook Pro
 with a Touch Bar, in the Control Strip. It is not affiliated with Cognition.
