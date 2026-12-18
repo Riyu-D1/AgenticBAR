@@ -18,12 +18,13 @@ package:
 	swift build -c release --triple x86_64-apple-macosx13.0
 	mkdir -p "$(RELEASE_DIR)"
 	@set -eu; \
-	arm_bin="$$(find .build -type f -path '*arm64*' -path '*release*' -name '$(APP_NAME)' ! -path '*.app/*' | head -n 1)"; \
-	intel_bin="$$(find .build -type f -path '*x86_64*' -path '*release*' -name '$(APP_NAME)' ! -path '*.app/*' | head -n 1)"; \
+	arm_bin="$$(find .build -type f -path '*/arm64*/release/$(APP_NAME)' ! -path '*.dSYM/*' ! -path '*.app/*' | head -n 1)"; \
+	intel_bin="$$(find .build -type f -path '*/x86_64*/release/$(APP_NAME)' ! -path '*.dSYM/*' ! -path '*.app/*' | head -n 1)"; \
 	echo "lipo $$arm_bin + $$intel_bin"; \
 	test -n "$$arm_bin"; \
 	test -n "$$intel_bin"; \
-	lipo -create "$$arm_bin" "$$intel_bin" -output "$(RELEASE_DIR)/$(APP_NAME)"
+	lipo -create "$$arm_bin" "$$intel_bin" -output "$(RELEASE_DIR)/$(APP_NAME)"; \
+	file "$(RELEASE_DIR)/$(APP_NAME)" | grep -q executable
 	mkdir -p "$(APP_DIR)/Contents/MacOS"
 	cp "$(RELEASE_DIR)/$(APP_NAME)" "$(APP_DIR)/Contents/MacOS/$(APP_NAME)"
 	cp packaging/Info.plist "$(APP_DIR)/Contents/Info.plist"

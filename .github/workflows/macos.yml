@@ -31,6 +31,7 @@ jobs:
           lipo -info "$bin"
           lipo -info "$bin" | grep -q arm64
           lipo -info "$bin" | grep -q x86_64
+          file "$bin" | grep -q executable
           if codesign -dv "$bin" 2>&1 | grep -q "Signature=adhoc"; then
             echo "downloadable app must be unsigned, not ad-hoc signed"
             exit 1
@@ -40,8 +41,8 @@ jobs:
 
       - name: Render fixture previews
         run: |
-          bin="$(find .build -type f -path '*arm64*release*' -name AgenticBAR ! -path '*.app/*' | head -n 1)"
-          test -n "$bin"
+          bin=".build/release/AgenticBAR"
+          test -x "$bin"
           "$bin" --render-previews "${{ runner.temp }}/previews"
 
       - uses: actions/upload-artifact@v4
