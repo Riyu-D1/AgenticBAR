@@ -54,32 +54,39 @@ public enum TrayButtonFactory {
         }
     }
 
-    private static func drawSymbol(tint: NSColor, in rect: NSRect) -> Bool {
-        guard let symbol = symbolImage(for: tint) else { return false }
-        let symbolRect = NSRect(
-            x: rect.minX,
-            y: rect.minY + 0.5,
-            width: min(21, rect.width),
-            height: min(19, rect.height)
-        )
-        symbol.draw(in: symbolRect)
-        return true
-    }
+    /// Same constellation as the app icon, in a y-up coordinate space.
+    /// Hub, left, right, upper, lower.
+    private static let markNodes: [(CGFloat, CGFloat, CGFloat)] = [
+        (0.00, -0.02, 1.00),
+        (-0.62, -0.02, 0.72),
+        (0.64, -0.10, 0.72),
+        (-0.22, 0.58, 0.62),
+        (0.24, -0.62, 0.62)
+    ]
+    private static let markLinks = [(0, 1), (0, 2), (0, 3), (0, 4), (1, 3)]
 
-    private static func symbolImage(for tint: NSColor) -> NSImage? {
-        let names = ["circle.hexagongrid", "hexagon.fill", "terminal.fill"]
-        for name in names {
-            guard let base = NSImage(systemSymbolName: name, accessibilityDescription: "Devin") else { continue }
-            if #available(macOS 12.0, *) {
-                let size = NSImage.SymbolConfiguration(pointSize: 16, weight: .medium)
-                let palette = NSImage.SymbolConfiguration(paletteColors: [tint])
-                if let configured = base.withSymbolConfiguration(size.applying(palette)) {
-                    return configured
-                }
-            }
-            return base
+    private static func drawSymbol(tint: NSColor, in rect: NSRect) -> Bool {
+        let scale: CGFloat = 9
+        let center = NSPoint(x: rect.midX - 2, y: rect.midY)
+        let points: [NSPoint] = markNodes.map { node in
+            NSPoint(x: center.x + node.0 * scale, y: center.y + node.1 * scale)
         }
-        return nil
+        let line = NSBezierPath()
+        line.lineWidth = 1.6
+        line.lineCapStyle = .round
+        line.lineJoinStyle = .round
+        for link in markLinks {
+            line.move(to: points[link.0])
+            line.line(to: points[link.1])
+        }
+        tint.setStroke()
+        line.stroke()
+        tint.setFill()
+        for (index, point) in points.enumerated() {
+            let radius = max(1.5, markNodes[index].2 * scale * 0.2)
+            NSBezierPath(ovalIn: NSRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)).fill()
+        }
+        return true
     }
 
     private static func drawBadge(count: Int, in rect: NSRect) {

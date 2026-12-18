@@ -92,18 +92,22 @@ public final class SystemTrayTouchBarController: NSObject {
     private func applyMotion(_ appearance: TrayButtonAppearance) {
         guard let layer = markImageView?.layer else { return }
         layer.removeAnimation(forKey: Self.pulseAnimationKey)
-        layer.opacity = Float(appearance.opacity)
+        let motion = TouchBarAppearancePlanner.trayMotion(for: appearance)
+        layer.opacity = Float(motion.maximumOpacity)
 
-        guard appearance.pulse else { return }
+        guard motion.pulses else {
+            layer.opacity = Float(appearance.opacity)
+            return
+        }
         let pulse = CABasicAnimation(keyPath: "opacity")
-        pulse.fromValue = max(0.42, appearance.opacity - 0.34)
-        pulse.toValue = 1.0
-        pulse.duration = appearance.tintStyle == .attention ? 1.0 : 2.6
+        pulse.fromValue = motion.minimumOpacity
+        pulse.toValue = motion.maximumOpacity
+        pulse.duration = motion.duration
         pulse.autoreverses = true
         pulse.repeatCount = .infinity
         pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         if #available(macOS 12.0, *) {
-            pulse.preferredFrameRateRange = CAFrameRateRange(minimum: 8, maximum: 24, preferred: 24)
+            pulse.preferredFrameRateRange = CAFrameRateRange(minimum: 8, maximum: 15, preferred: 15)
         }
         layer.add(pulse, forKey: Self.pulseAnimationKey)
     }
@@ -115,16 +119,16 @@ public final class SystemTrayTouchBarController: NSObject {
 
         let opacity = CAKeyframeAnimation(keyPath: "opacity")
         opacity.values = [0, 1, 1, 0]
-        opacity.keyTimes = [0, 0.2, 0.72, 1]
-        opacity.duration = 0.62
+        opacity.keyTimes = [0, 0.18, 0.7, 1]
+        opacity.duration = 0.55
         opacity.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         layer.add(opacity, forKey: Self.completionOpacityAnimationKey)
 
         if !reduceMotion {
             let scale = CAKeyframeAnimation(keyPath: "transform.scale")
-            scale.values = [0.72, 1.12, 1.0]
+            scale.values = [0.88, 1.04, 1.0]
             scale.keyTimes = [0, 0.45, 1]
-            scale.duration = 0.42
+            scale.duration = 0.4
             scale.timingFunction = CAMediaTimingFunction(name: .easeOut)
             layer.add(scale, forKey: Self.completionScaleAnimationKey)
         }

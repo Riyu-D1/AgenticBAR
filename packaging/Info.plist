@@ -14,19 +14,27 @@
 	<string>AppIcon</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<key>CFBundleDisplayName</key>
+	<string>AgenticBAR</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.2.1</string>
+	<string>1.0.0</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.developer-tools</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
+	<key>LSMultipleInstancesProhibited</key>
+	<true/>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>AgenticBAR reads Terminal window titles and visible text, and raises the correct Terminal window before sending approval keys.</string>
+	<string>AgenticBAR reads Terminal window titles and the visible text of the selected tab so it can show Devin sessions, and it raises the matching Terminal window.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 AgenticBAR contributors. MIT License. Not affiliated with Cognition.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
-	<key>NSHumanReadableCopyright</key>
-	<string>MIT License</string>
 </dict>
 </plist>

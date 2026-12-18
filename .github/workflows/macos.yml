@@ -1,0 +1,57 @@
+name: macOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-package:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test
+        run: swift test
+
+      - name: Build the unsigned universal download
+        run: make dist
+
+      - name: Check architectures and deployment target
+        run: |
+          unzip -q dist/AgenticBAR-*-macOS.zip -d /tmp/agenticbar-dist
+          bin="$(find /tmp/agenticbar-dist -type f -path '*/Contents/MacOS/AgenticBAR' | head -n 1)"
+          test -n "$bin"
+          lipo -info "$bin"
+          lipo -info "$bin" | grep -q arm64
+          lipo -info "$bin" | grep -q x86_64
+          if codesign -dv "$bin" 2>&1 | grep -q "Signature=adhoc"; then
+            echo "downloadable app must be unsigned, not ad-hoc signed"
+            exit 1
+          fi
+          otool -l "$bin" | grep -A5 LC_BUILD_VERSION
+          otool -l "$bin" | grep -q "minos 13"
+
+      - name: Render fixture previews
+        run: |
+          bin="$(find .build -type f -path '*arm64*release*' -name AgenticBAR ! -path '*.app/*' | head -n 1)"
+          test -n "$bin"
+          "$bin" --render-previews "${{ runner.temp }}/previews"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AgenticBAR-macOS
+          path: dist/*.zip
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fixture-previews
+          path: ${{ runner.temp }}/previews
+          if-no-files-found: error

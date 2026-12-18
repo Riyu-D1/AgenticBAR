@@ -48,6 +48,7 @@ public struct PreviewRenderer {
             ("expanded-detail", .detail(session: PreviewFixtures.detailSession, showsApproval: true)),
             ("expanded-empty", .message(.empty)),
             ("expanded-devin-not-found", .message(.devinNotFound)),
+            ("expanded-devin-not-installed", .message(.devinNotInstalled)),
             ("expanded-error", .message(.error("Terminal Automation permission needed")))
         ]
         for (name, kind) in expandedRenders {
