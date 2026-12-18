@@ -31,24 +31,27 @@ package:
 	mkdir -p "$(APP_DIR)/Contents/Resources"
 	cp Resources/MenuBarIcon.png "$(APP_DIR)/Contents/Resources/MenuBarIcon.png"
 	cp Resources/MenuBarIcon@2x.png "$(APP_DIR)/Contents/Resources/MenuBarIcon@2x.png"
+	rm -rf "$(RELEASE_DIR)/AppIcon.iconset"
+	mkdir -p "$(RELEASE_DIR)/AppIcon.iconset"
+	cp Resources/AppIcon.xcassets/AppIcon.appiconset/icon_16_16_1x.png "$(RELEASE_DIR)/AppIcon.iconset/icon_16x16.png"
+	cp Resources/AppIcon.xcassets/AppIcon.appiconset/icon_16_16_2x.png "$(RELEASE_DIR)/AppIcon.iconset/icon_16x16@2x.png"
+	cp Resources/AppIcon.xcassets/AppIcon.appiconset/icon_32_32_1x.png "$(RELEASE_DIR)/AppIcon.iconset/icon_32x32.png"
+	cp Resources/AppIcon.xcassets/AppIcon.appiconset/icon_32_32_2x.png "$(RELEASE_DIR)/AppIcon.iconset/icon_32x32@2x.png"
+	cp Resources/AppIcon.xcassets/AppIcon.appiconset/icon_128_128_1x.png "$(RELEASE_DIR)/AppIcon.iconset/icon_128x128.png"
+	cp Resources/AppIcon.xcassets/AppIcon.appiconset/icon_128_128_2x.png "$(RELEASE_DIR)/AppIcon.iconset/icon_128x128@2x.png"
+	cp Resources/AppIcon.xcassets/AppIcon.appiconset/icon_256_256_1x.png "$(RELEASE_DIR)/AppIcon.iconset/icon_256x256.png"
+	cp Resources/AppIcon.xcassets/AppIcon.appiconset/icon_256_256_2x.png "$(RELEASE_DIR)/AppIcon.iconset/icon_256x256@2x.png"
+	cp Resources/AppIcon.xcassets/AppIcon.appiconset/icon_512_512_1x.png "$(RELEASE_DIR)/AppIcon.iconset/icon_512x512.png"
+	cp Resources/AppIcon.xcassets/AppIcon.appiconset/icon_512_512_2x.png "$(RELEASE_DIR)/AppIcon.iconset/icon_512x512@2x.png"
+	iconutil -c icns "$(RELEASE_DIR)/AppIcon.iconset" -o "$(APP_DIR)/Contents/Resources/AppIcon.icns"
+	test -s "$(APP_DIR)/Contents/Resources/AppIcon.icns"
 	@mkdir -p "$(RELEASE_DIR)/asset-output"
-	@if actool --compile "$(RELEASE_DIR)/asset-output" --platform macosx --minimum-deployment-target 13.0 --app-icon AppIcon "Resources/AppIcon.xcassets" >/dev/null 2>&1; then \
-		if [ -f "$(RELEASE_DIR)/asset-output/Assets.car" ]; then cp "$(RELEASE_DIR)/asset-output/Assets.car" "$(APP_DIR)/Contents/Resources/Assets.car"; fi; \
-		for icon in "$(RELEASE_DIR)/asset-output"/AppIcon*.icns; do [ -f "$$icon" ] && cp "$$icon" "$(APP_DIR)/Contents/Resources/" || true; done; \
-	else \
-		mkdir -p "$(RELEASE_DIR)/asset-output/AppIcon.iconset"; \
-		cp Resources/AppIcon.xcassets/AppIcon.appiconset/icon_16_16_1x.png "$(RELEASE_DIR)/asset-output/AppIcon.iconset/icon_16x16.png"; \
-		cp Resources/AppIcon.xcassets/AppIcon.appiconset/icon_16_16_2x.png "$(RELEASE_DIR)/asset-output/AppIcon.iconset/icon_16x16@2x.png"; \
-		cp Resources/AppIcon.xcassets/AppIcon.appiconset/icon_32_32_1x.png "$(RELEASE_DIR)/asset-output/AppIcon.iconset/icon_32x32.png"; \
-		cp Resources/AppIcon.xcassets/AppIcon.appiconset/icon_32_32_2x.png "$(RELEASE_DIR)/asset-output/AppIcon.iconset/icon_32x32@2x.png"; \
-		cp Resources/AppIcon.xcassets/AppIcon.appiconset/icon_128_128_1x.png "$(RELEASE_DIR)/asset-output/AppIcon.iconset/icon_128x128.png"; \
-		cp Resources/AppIcon.xcassets/AppIcon.appiconset/icon_128_128_2x.png "$(RELEASE_DIR)/asset-output/AppIcon.iconset/icon_128x128@2x.png"; \
-		cp Resources/AppIcon.xcassets/AppIcon.appiconset/icon_256_256_1x.png "$(RELEASE_DIR)/asset-output/AppIcon.iconset/icon_256x256.png"; \
-		cp Resources/AppIcon.xcassets/AppIcon.appiconset/icon_256_256_2x.png "$(RELEASE_DIR)/asset-output/AppIcon.iconset/icon_256x256@2x.png"; \
-		cp Resources/AppIcon.xcassets/AppIcon.appiconset/icon_512_512_1x.png "$(RELEASE_DIR)/asset-output/AppIcon.iconset/icon_512x512.png"; \
-		cp Resources/AppIcon.xcassets/AppIcon.appiconset/icon_512_512_2x.png "$(RELEASE_DIR)/asset-output/AppIcon.iconset/icon_512x512@2x.png"; \
-		iconutil -c icns "$(RELEASE_DIR)/asset-output/AppIcon.iconset" -o "$(RELEASE_DIR)/asset-output/AppIcon.icns" >/dev/null 2>&1 || true; \
-		if [ -f "$(RELEASE_DIR)/asset-output/AppIcon.icns" ]; then cp "$(RELEASE_DIR)/asset-output/AppIcon.icns" "$(APP_DIR)/Contents/Resources/AppIcon.icns"; fi; \
+	@if command -v actool >/dev/null 2>&1; then \
+		if actool --compile "$(RELEASE_DIR)/asset-output" --platform macosx --minimum-deployment-target 13.0 --app-icon AppIcon --output-partial-info-plist "$(RELEASE_DIR)/asset-output/partial.plist" "Resources/AppIcon.xcassets"; then \
+			if [ -f "$(RELEASE_DIR)/asset-output/Assets.car" ]; then cp "$(RELEASE_DIR)/asset-output/Assets.car" "$(APP_DIR)/Contents/Resources/Assets.car"; fi; \
+		else \
+			echo "actool did not compile Assets.car; CFBundleIconFile still uses AppIcon.icns"; \
+		fi; \
 	fi
 	@if command -v codesign >/dev/null 2>&1; then \
 		codesign --force --sign - "$(APP_DIR)" >/dev/null 2>&1 || true; \
@@ -64,6 +67,8 @@ dist: package
 	mkdir -p "$(DIST_DIR)"
 	ditto "$(APP_DIR)" "$(DIST_DIR)/$(APP_NAME).app"
 	@if command -v codesign >/dev/null 2>&1; then codesign --remove-signature "$(DIST_DIR)/$(APP_NAME).app" >/dev/null 2>&1 || true; fi
+	rm -rf "$(DIST_DIR)/$(APP_NAME).app/Contents/_CodeSignature"
+	test -s "$(DIST_DIR)/$(APP_NAME).app/Contents/Resources/AppIcon.icns"
 	cp packaging/Install.txt "$(DIST_DIR)/Install.txt"
 	ditto -c -k --keepParent "$(DIST_DIR)" "$(DIST_ZIP)"
 	rm -rf "$(DIST_DIR)"
